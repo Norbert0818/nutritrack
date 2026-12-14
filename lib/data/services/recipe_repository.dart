@@ -1,6 +1,8 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
 import '../models/models.dart';
 
 List<Recipe> _parseRecipes(String rawJson) {
@@ -16,7 +18,9 @@ class RecipeRepository {
   Future<List<Recipe>> loadRecipes() async {
     if (_cache != null) return _cache!;
 
-    final rawJson = await rootBundle.loadString('assets/data/recipes_1500.json');
+    final rawJson = await rootBundle.loadString(
+      'assets/data/recipes_1500.json',
+    );
     _cache = await compute(_parseRecipes, rawJson);
     return _cache!;
   }

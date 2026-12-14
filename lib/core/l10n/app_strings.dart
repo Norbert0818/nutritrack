@@ -1,6 +1,24 @@
 class AppStrings {
   static const Map<String, Map<String, String>> _data = {
     'en': {
+      'morning_snack': 'Morning snack',
+      'planned_total': 'Planned total',
+      'drink_goal_note':
+      'Beverage goal: editable in Profile. Total water also includes food.',
+      'day_generated':
+      'Daily plan generated; eaten meals and extras were kept.',
+      'budget_exhausted':
+      'Recorded food already covers the daily energy target.',
+      'missing_meal_candidates':
+      'Some meals have no available recipes. Check your exclusions.',
+      'portion_limits':
+      'The plan differs from your target at the allowed portion sizes. Review the daily total.',
+      'plan_failed': 'The plan could not be generated. Try again.',
+      'individual_ingredients': 'Personal ingredient amounts',
+      'ingredient_nutrition_mode':
+      'Portion calculated from ingredient nutrient data.',
+      'recipe_nutrition_mode': 'Portion estimated from whole-recipe nutrition.',
+      'your_ingredients': 'Ingredients for your portion',
       'tab_today': 'Today',
       'tab_recipes': 'Recipes',
       'tab_shopping': 'Shopping',
@@ -9,7 +27,10 @@ class AppStrings {
       'today_label': 'Today',
       'tomorrow_label': 'Tomorrow',
       'yesterday_label': 'Yesterday',
-      'generate_plan': 'Generate Plan for This Day',
+      'generate_plan': 'Generate Day',
+      'generate_week': 'Generate 7 Days',
+      'week_generated': '7-day meal plan generated',
+      'water_tracker': 'Water Intake',
       'view_recipe_btn': 'Recipe & Ingredients',
       'add_to_plan': 'Add to Selected Day',
       'add_extra': 'Add Extra Food',
@@ -53,6 +74,25 @@ class AppStrings {
       'scan_barcode': 'Scan Barcode',
     },
     'hu': {
+      'morning_snack': 'Tízórai',
+      'planned_total': 'Betervezett összesen',
+      'drink_goal_note':
+      'Az ivási cél a Profilban állítható. Az összes vízbe az étel is beleszámít.',
+      'day_generated':
+      'A napi terv elkészült; a megevett és plusz ételek megmaradtak.',
+      'budget_exhausted':
+      'A rögzített ételek már fedezik a napi energiakeretet.',
+      'missing_meal_candidates':
+      'Néhány étkezéshez nincs választható recept. Ellenőrizd a kizárásokat.',
+      'portion_limits':
+      'A megengedett adagméretekkel a terv eltér a célodtól. Ellenőrizd a napi összesítést.',
+      'plan_failed': 'Az étrend nem készült el. Próbáld újra.',
+      'individual_ingredients': 'Személyre szabott hozzávalók',
+      'ingredient_nutrition_mode':
+      'Adag a hozzávalók tápanyagadataiból számolva.',
+      'recipe_nutrition_mode':
+      'Adag a recept összesített tápanyagadataiból becsülve.',
+      'your_ingredients': 'Hozzávalók a te adagodhoz',
       'tab_today': 'Ma',
       'tab_recipes': 'Receptek',
       'tab_shopping': 'Bevásárlás',
@@ -61,7 +101,10 @@ class AppStrings {
       'today_label': 'Ma',
       'tomorrow_label': 'Holnap',
       'yesterday_label': 'Tegnap',
-      'generate_plan': 'Étrend generálása erre a napra',
+      'generate_plan': 'Napi étrend',
+      'generate_week': '7 napos étrend',
+      'week_generated': '7 napos étrend elkészült',
+      'water_tracker': 'Vízfogyasztás',
       'view_recipe_btn': 'Recept & hozzávalók',
       'add_to_plan': 'Hozzáadás a kiválasztott naphoz',
       'add_extra': 'Plusz étel hozzáadása',
@@ -105,6 +148,25 @@ class AppStrings {
       'scan_barcode': 'Vonalkód olvasás',
     },
     'ro': {
+      'morning_snack': 'Gustare de dimineață',
+      'planned_total': 'Total planificat',
+      'drink_goal_note':
+      'Ținta pentru băuturi se modifică în Profil. Apa totală include și alimentele.',
+      'day_generated':
+      'Meniul a fost generat; mesele consumate și extra au fost păstrate.',
+      'budget_exhausted':
+      'Alimentele înregistrate acoperă deja ținta zilnică de energie.',
+      'missing_meal_candidates':
+      'Unele mese nu au rețete disponibile. Verifică excluderile.',
+      'portion_limits':
+      'Porțiile permise nu ating exact obiectivul. Verifică totalul zilnic.',
+      'plan_failed': 'Meniul nu a putut fi generat. Încearcă din nou.',
+      'individual_ingredients': 'Cantități personalizate',
+      'ingredient_nutrition_mode':
+      'Porție calculată din nutrienții ingredientelor.',
+      'recipe_nutrition_mode':
+      'Porție estimată din nutrienții întregii rețete.',
+      'your_ingredients': 'Ingrediente pentru porția ta',
       'tab_today': 'Azi',
       'tab_recipes': 'Rețete',
       'tab_shopping': 'Cumpărături',
@@ -113,7 +175,10 @@ class AppStrings {
       'today_label': 'Azi',
       'tomorrow_label': 'Mâine',
       'yesterday_label': 'Ieri',
-      'generate_plan': 'Generează meniul pentru această zi',
+      'generate_plan': 'Meniu 1 zi',
+      'generate_week': 'Meniu 7 zile',
+      'week_generated': 'Meniul pe 7 zile a fost generat',
+      'water_tracker': 'Apă',
       'view_recipe_btn': 'Rețetă & ingrediente',
       'add_to_plan': 'Adaugă la ziua selectată',
       'add_extra': 'Adaugă aliment extra',

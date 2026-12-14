@@ -1,0 +1,116 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:intl/intl.dart';
+
+import '../../data/local/app_providers.dart';
+import '../profile/widgets/profile_settings_form.dart';
+
+class OnboardingScreen extends ConsumerStatefulWidget {
+  final VoidCallback onCompleted;
+  const OnboardingScreen({super.key, required this.onCompleted});
+  @override
+  ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
+}
+
+class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
+  bool _details = false;
+  late String _lang;
+  @override
+  void initState() {
+    super.initState();
+    _lang = ref.read(profileProvider).lang;
+  }
+
+  String t(String en, String hu, String ro) => _lang == 'hu'
+      ? hu
+      : _lang == 'ro'
+      ? ro
+      : en;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(
+        t(
+          'Welcome to NutriTrack',
+          'Üdv a NutriTrackben',
+          'Bun venit în NutriTrack',
+        ),
+      ),
+      leading: _details
+          ? IconButton(
+        icon: const Icon(Icons.arrow_back),
+        onPressed: () => setState(() => _details = false),
+      )
+          : null,
+    ),
+    body: SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: _details
+                ? ProfileSettingsForm(
+              initialProfile: ref
+                  .read(profileProvider)
+                  .copyWith(lang: _lang),
+              submitLabel: t(
+                'Start NutriTrack',
+                'Indítás',
+                'Începe NutriTrack',
+              ),
+              onSave: (profile) async {
+                await ref.read(profileProvider.notifier).update(profile);
+                await ref
+                    .read(weightLogsProvider.notifier)
+                    .logWeight(
+                  DateFormat('yyyy-MM-dd').format(DateTime.now()),
+                  profile.weightKg,
+                );
+                await Hive.box(
+                  'nutritrack_cache',
+                ).put('onboarding_done', true);
+                if (mounted) widget.onCompleted();
+              },
+            )
+                : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(
+                  Icons.restaurant_menu,
+                  size: 56,
+                  color: Color(0xFF22C55E),
+                ),
+                const SizedBox(height: 24),
+                Text(
+                  t(
+                    'Choose your language, then set up your nutrition profile.',
+                    'Válassz nyelvet, majd állítsd be a táplálkozási profilodat.',
+                    'Alege limba, apoi configurează profilul de nutriție.',
+                  ),
+                ),
+                const SizedBox(height: 20),
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'hu', label: Text('Magyar')),
+                    ButtonSegment(value: 'en', label: Text('English')),
+                    ButtonSegment(value: 'ro', label: Text('Română')),
+                  ],
+                  selected: {_lang},
+                  onSelectionChanged: (s) =>
+                      setState(() => _lang = s.first),
+                ),
+                const SizedBox(height: 24),
+                FilledButton(
+                  onPressed: () => setState(() => _details = true),
+                  child: Text(t('Next', 'Tovább', 'Continuă')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}

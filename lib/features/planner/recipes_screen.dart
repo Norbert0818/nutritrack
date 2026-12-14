@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+
 import '../../core/l10n/app_strings.dart';
+import '../../core/utils/portion_planner.dart';
 import '../../data/local/app_providers.dart';
 import '../../data/models/models.dart';
 
@@ -48,7 +50,13 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
-                for (final slot in ['all', 'breakfast', 'lunch', 'snack', 'dinner'])
+                for (final slot in [
+                  'all',
+                  'breakfast',
+                  'lunch',
+                  'snack',
+                  'dinner',
+                ])
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
@@ -99,6 +107,7 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
                   itemCount: filtered.length,
                   itemBuilder: (context, index) {
                     final r = filtered[index];
+                    final portion = PortionPlanner.forProfile(r, profile);
                     final isFav = prefs.favorites.contains(r.id);
                     final isExcl = prefs.excluded.contains(r.id);
 
@@ -110,14 +119,15 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
                           r.title.of(lang),
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
-                            decoration:
-                            isExcl ? TextDecoration.lineThrough : null,
+                            decoration: isExcl
+                                ? TextDecoration.lineThrough
+                                : null,
                             color: isExcl ? Colors.grey : null,
                           ),
                         ),
                         subtitle: Text(
                           '${AppStrings.t(lang, r.mealType)} • ${r.prepMinutes}m • '
-                              '${r.baseCalories} kcal | ${r.baseProtein.round()}g P',
+                              '${portion.nutrition.kcal.round()} kcal | ${portion.nutrition.protein.round()}g P',
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -162,11 +172,14 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
     final lang = profile.lang;
     final selectedDate = ref.read(selectedDateProvider);
 
-    // Scale portion to ~1/4 of daily target kcal (or ~1/5 for snack)
-    final slotShare = recipe.mealType == 'snack' ? 0.16 : 0.28;
-    final targetSlotKcal = profile.targetKcal * slotShare;
-    final scale = (targetSlotKcal / recipe.baseCalories.clamp(1, 9999))
-        .clamp(0.6, 2.2);
+    final existing = ref.read(dailyLogsProvider);
+    final slot =
+    recipe.mealType == 'snack' &&
+        profile.mealsPerDay == 5 &&
+        !existing.any((entry) => entry.mealSlot == 'morning_snack')
+        ? 'morning_snack'
+        : recipe.mealType;
+    final portion = PortionPlanner.forProfile(recipe, profile, slot: slot);
 
     showModalBottomSheet<void>(
       context: context,
@@ -185,25 +198,34 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              '${recipe.prepMinutes} min • Base: ${recipe.baseCalories} kcal • '
-                  'P: ${recipe.baseProtein.round()}g | C: ${recipe.baseCarbs.round()}g | F: ${recipe.baseFat.round()}g',
+              '${recipe.prepMinutes} min • ${portion.nutrition.kcal.round()} kcal • '
+                  'P: ${portion.nutrition.protein.round()}g | C: ${portion.nutrition.carbs.round()}g | F: ${portion.nutrition.fat.round()}g',
               style: TextStyle(color: Colors.grey.shade400),
             ),
+            const SizedBox(height: 6),
+            Text(
+              AppStrings.t(
+                lang,
+                recipe.hasIngredientNutrition
+                    ? 'ingredient_nutrition_mode'
+                    : 'recipe_nutrition_mode',
+              ),
+            ),
             const Divider(height: 24),
-            const Text(
-              'Ingredients',
+            Text(
+              AppStrings.t(lang, 'your_ingredients'),
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),
-            ...recipe.ingredients.map(
-                  (ing) => Padding(
+            ...recipe.ingredients.asMap().entries.map(
+                  (item) => Padding(
                 padding: const EdgeInsets.symmetric(vertical: 3),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(child: Text('• ${ing.name.of(lang)}')),
+                    Expanded(child: Text('• ${item.value.displayName(lang)}')),
                     Text(
-                      '${ing.grams.round()} g  [${ing.store.toUpperCase()}]',
+                      '${portion.gramsForIngredient(item.key).round()} g  [${item.value.store.toUpperCase()}]',
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ],
@@ -224,29 +246,18 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
-              onPressed: () {
-                ref.read(dailyLogsProvider.notifier).addEntry(
-                  DailyLogEntry(
+              onPressed: () async {
+                await ref
+                    .read(dailyLogsProvider.notifier)
+                    .addEntry(
+                  portion.toLog(
                     id: const Uuid().v4(),
-                    logDate: selectedDate,
-                    mealSlot: recipe.mealType,
-                    source: 'plan',
-                    recipeId: recipe.id,
-                    title: recipe.title.of(lang),
-                    scaleFactor: double.parse(scale.toStringAsFixed(2)),
-                    calories: (recipe.baseCalories * scale).round(),
-                    protein: double.parse(
-                      (recipe.baseProtein * scale).toStringAsFixed(1),
-                    ),
-                    carbs: double.parse(
-                      (recipe.baseCarbs * scale).toStringAsFixed(1),
-                    ),
-                    fat: double.parse(
-                      (recipe.baseFat * scale).toStringAsFixed(1),
-                    ),
-                    consumed: false,
+                    date: selectedDate,
+                    slot: slot,
+                    lang: lang,
                   ),
                 );
+                if (!ctx.mounted || !context.mounted) return;
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(

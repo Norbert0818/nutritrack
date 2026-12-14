@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:http/http.dart' as http;
@@ -14,7 +15,8 @@ class PhotoAiService {
 
   String get _effectiveApiKey {
     final stored =
-        (Hive.box('nutritrack_cache').get('gemini_api_key') as String?)?.trim() ??
+        (Hive.box('nutritrack_cache').get('gemini_api_key') as String?)
+            ?.trim() ??
             '';
     return stored.isNotEmpty ? stored : defaultGeminiApiKey;
   }
@@ -22,7 +24,7 @@ class PhotoAiService {
   Future analyzeMeal({
     required File imageFile,
     required String plateSize, // 'small', 'medium', 'large'
-    required String lang,      // 'hu', 'en', 'ro'
+    required String lang, // 'hu', 'en', 'ro'
     String userHint = '',
   }) async {
     final compressed = await FlutterImageCompress.compressWithFile(
@@ -85,10 +87,12 @@ class PhotoAiService {
     required String userHint,
     required String lang,
   }) async {
-    final langName =
-    lang == 'ro' ? 'Romanian' : (lang == 'en' ? 'English' : 'Hungarian');
+    final langName = lang == 'ro'
+        ? 'Romanian'
+        : (lang == 'en' ? 'English' : 'Hungarian');
 
-    final prompt = '''
+    final prompt =
+    '''
 Analyze this meal photo and estimate calories and macronutrients accurately.
 Respond in $langName.
 Context:
@@ -114,10 +118,7 @@ Rules:
             'parts': [
               {'text': prompt},
               {
-                'inlineData': {
-                  'mimeType': 'image/jpeg',
-                  'data': base64Image,
-                },
+                'inlineData': {'mimeType': 'image/jpeg', 'data': base64Image},
               },
             ],
           },

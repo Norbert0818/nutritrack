@@ -1,9 +1,11 @@
 import 'dart:io';
-import 'package:flutter/material.dart';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
+
 import '../../core/l10n/app_strings.dart';
 import '../../data/local/app_providers.dart';
 import '../../data/models/models.dart';
@@ -54,7 +56,9 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
     });
 
     try {
-      final data = await ref.read(photoAiServiceProvider).analyzeMeal(
+      final data = await ref
+          .read(photoAiServiceProvider)
+          .analyzeMeal(
         imageFile: _imageFile!,
         plateSize: _plateSize,
         lang: lang,
@@ -96,9 +100,9 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
               if (ctx.mounted) Navigator.pop(ctx);
               if (mounted) {
                 setState(() {});
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('API key saved')),
-                );
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(const SnackBar(content: Text('API key saved')));
               }
             },
             child: const Text('Save'),
@@ -204,8 +208,8 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
 
   Widget _buildResultCard(String lang, String selectedDate) {
     final res = _result!;
-    final kcal =
-    ((res['total_calories'] as num? ?? 0) * _portionMultiplier).round();
+    final kcal = ((res['total_calories'] as num? ?? 0) * _portionMultiplier)
+        .round();
     final protein = (res['total_protein'] as num? ?? 0) * _portionMultiplier;
     final carbs = (res['total_carbs'] as num? ?? 0) * _portionMultiplier;
     final fat = (res['total_fat'] as num? ?? 0) * _portionMultiplier;
@@ -252,16 +256,17 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
                       onSelected: (_) => setState(() => _mealSlot = slot),
                     ),
                   );
-                }).toList(),
+                })
+                    .toList(),
               ),
             ),
             const Divider(height: 20),
             ...items.map((item) {
               final map = Map<String, dynamic>.from(item as Map);
-              final g =
-              ((map['grams'] as num? ?? 0) * _portionMultiplier).round();
-              final c =
-              ((map['calories'] as num? ?? 0) * _portionMultiplier).round();
+              final g = ((map['grams'] as num? ?? 0) * _portionMultiplier)
+                  .round();
+              final c = ((map['calories'] as num? ?? 0) * _portionMultiplier)
+                  .round();
               return Padding(
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 child: Text('• ${map['name']} (${g}g) — $c kcal'),
@@ -272,7 +277,9 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
               width: double.infinity,
               child: FilledButton.icon(
                 onPressed: () {
-                  ref.read(dailyLogsProvider.notifier).addEntry(
+                  ref
+                      .read(dailyLogsProvider.notifier)
+                      .addEntry(
                     DailyLogEntry(
                       id: const Uuid().v4(),
                       logDate: selectedDate,

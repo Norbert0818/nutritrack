@@ -1,14 +1,12 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../models/models.dart';
 
 class CloudFoodPrefs {
   final Set<String> favorites;
   final Set<String> excluded;
 
-  const CloudFoodPrefs({
-    required this.favorites,
-    required this.excluded,
-  });
+  const CloudFoodPrefs({required this.favorites, required this.excluded});
 }
 
 class SyncService {
@@ -29,7 +27,10 @@ class SyncService {
     });
   }
 
-  Future<void> syncFoodPrefs(Set<String> favorites, Set<String> excluded) async {
+  Future<void> syncFoodPrefs(
+      Set<String> favorites,
+      Set<String> excluded,
+      ) async {
     final uid = _userId;
     if (uid == null) return;
     await _supabase.from('user_food_prefs').upsert({
@@ -45,7 +46,7 @@ class SyncService {
     if (uid == null) return;
     await _supabase.from('daily_logs').upsert({
       'user_id': uid,
-      ...entry.toJson(),
+      ...entry.toCloudJson(),
       'updated_at': DateTime.now().toIso8601String(),
     });
   }
@@ -53,11 +54,7 @@ class SyncService {
   Future<void> deleteDailyLog(String id) async {
     final uid = _userId;
     if (uid == null) return;
-    await _supabase
-        .from('daily_logs')
-        .delete()
-        .eq('id', id)
-        .eq('user_id', uid);
+    await _supabase.from('daily_logs').delete().eq('id', id).eq('user_id', uid);
   }
 
   // --- DOWNLOAD FROM CLOUD ---
@@ -101,5 +98,93 @@ class SyncService {
     return (rows as List)
         .map((e) => DailyLogEntry.fromJson(Map<String, dynamic>.from(e)))
         .toList();
+  }
+
+  Future<void> upsertCustomFood(CustomFoodItem item) async {
+    final uid = _userId;
+    if (uid == null) return;
+    await _supabase.from('custom_foods').upsert({
+      'user_id': uid,
+      ...item.toJson(),
+    });
+  }
+
+  Future<void> deleteCustomFood(String id) async {
+    final uid = _userId;
+    if (uid == null) return;
+    await _supabase
+        .from('custom_foods')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', uid);
+  }
+
+  Future<List<CustomFoodItem>> fetchCustomFoods() async {
+    final uid = _userId;
+    if (uid == null) return [];
+    final rows = await _supabase
+        .from('custom_foods')
+        .select()
+        .eq('user_id', uid)
+        .order('created_at', ascending: false);
+    return (rows as List)
+        .map((e) => CustomFoodItem.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<void> upsertWeightLog(WeightLogEntry entry) async {
+    final uid = _userId;
+    if (uid == null) return;
+    await _supabase.from('weight_logs').upsert({
+      'id': entry.id,
+      'user_id': uid,
+      'log_date': entry.logDate,
+      'weight_kg': entry.weightKg,
+    }, onConflict: 'user_id,log_date');
+  }
+
+  Future<List<WeightLogEntry>> fetchWeightLogs() async {
+    final uid = _userId;
+    if (uid == null) return [];
+    final rows = await _supabase
+        .from('weight_logs')
+        .select()
+        .eq('user_id', uid)
+        .order('log_date');
+    return (rows as List)
+        .map((e) => WeightLogEntry.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<void> upsertWaterLog(String dateKey, int amountMl) async {
+    final uid = _userId;
+    if (uid == null) return;
+    try {
+      await _supabase.from('water_logs').upsert({
+        'user_id': uid,
+        'log_date': dateKey,
+        'amount_ml': amountMl,
+        'updated_at': DateTime.now().toIso8601String(),
+      }, onConflict: 'user_id,log_date');
+    } catch (_) {
+      // Safe fallback if water_logs table is not yet created
+    }
+  }
+
+  Future<int?> fetchWaterLog(String dateKey) async {
+    final uid = _userId;
+    if (uid == null) return null;
+    try {
+      final data = await _supabase
+          .from('water_logs')
+          .select('amount_ml')
+          .eq('user_id', uid)
+          .eq('log_date', dateKey)
+          .maybeSingle();
+      if (data == null) return null;
+      return data['amount_ml'] as int?;
+    } catch (_) {
+      return null;
+    }
   }
 }

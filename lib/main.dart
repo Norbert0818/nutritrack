@@ -1,9 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'core/l10n/app_strings.dart';
 import 'data/local/app_providers.dart';
+import 'features/onboarding/onboarding_screen.dart';
 import 'features/photo_ai/photo_ai_screen.dart';
 import 'features/planner/recipes_screen.dart';
 import 'features/profile/profile_screen.dart';
@@ -19,21 +21,22 @@ Future<void> main() async {
   await Hive.initFlutter();
   await Hive.openBox('nutritrack_cache');
 
-  await Supabase.initialize(
-    url: supabaseUrl,
-    anonKey: supabaseAnonKey,
-  );
+  await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseAnonKey);
 
   runApp(const ProviderScope(child: NutriTrackApp()));
 }
 
-class NutriTrackApp extends StatelessWidget {
+class NutriTrackApp extends ConsumerWidget {
   const NutriTrackApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final language = ref.watch(profileProvider).lang;
     return MaterialApp(
       title: 'NutriTrack',
+      locale: Locale(language),
+      supportedLocales: const [Locale('hu'), Locale('ro'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.dark,
       darkTheme: ThemeData(
@@ -43,8 +46,37 @@ class NutriTrackApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const MainShell(),
+      home: const _AppGate(),
     );
+  }
+}
+
+class _AppGate extends StatefulWidget {
+  const _AppGate();
+
+  @override
+  State<_AppGate> createState() => _AppGateState();
+}
+
+class _AppGateState extends State<_AppGate> {
+  late bool _onboardingDone;
+
+  @override
+  void initState() {
+    super.initState();
+    _onboardingDone =
+    Hive.box('nutritrack_cache').get('onboarding_done', defaultValue: false)
+    as bool;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_onboardingDone) {
+      return OnboardingScreen(
+        onCompleted: () => setState(() => _onboardingDone = true),
+      );
+    }
+    return const MainShell();
   }
 }
 

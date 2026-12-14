@@ -1,11 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../../core/l10n/app_strings.dart';
-import '../../core/utils/macro_calc.dart';
+import 'widgets/profile_settings_form.dart';
+import 'widgets/nutrition_summary.dart';
 import '../../data/local/app_providers.dart';
 import '../../data/models/models.dart';
+import "../tracker/widgets/weight_chart.dart";
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -26,40 +29,102 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     super.dispose();
   }
 
+  String _tr(String lang, String en, String hu, String ro) => lang == 'hu'
+      ? hu
+      : lang == 'ro'
+      ? ro
+      : en;
+
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(profileProvider);
+    final weightLogs = ref.watch(weightLogsProvider);
     final lang = profile.lang;
     final user = Supabase.instance.client.auth.currentUser;
-
-    final calc = MacroCalculator.calculate(
-      heightCm: profile.heightCm,
-      weightKg: profile.weightKg,
-      targetWeightKg: profile.targetWeightKg,
-      age: profile.age,
-      gender: profile.gender,
-      activityLevel: profile.activityLevel,
-      paceKgPerWeek: profile.paceKgPerWeek,
-    );
-
     return Scaffold(
       appBar: AppBar(title: Text(AppStrings.t(lang, 'profile_goals'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // Language selector
           SegmentedButton<String>(
             segments: const [
               ButtonSegment(value: 'hu', label: Text('HU')),
               ButtonSegment(value: 'en', label: Text('EN')),
               ButtonSegment(value: 'ro', label: Text('RO')),
             ],
-            selected: {profile.lang},
+            selected: {lang},
             onSelectionChanged: (s) =>
                 ref.read(profileProvider.notifier).setLanguage(s.first),
           ),
-          const SizedBox(height: 16),
-
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              title: Text(
+                '${profile.gender == 'female' ? _tr(lang, 'Female', 'Nő', 'Femeie') : _tr(lang, 'Male', 'Férfi', 'Bărbat')} • ${profile.age} • ${profile.heightCm} cm',
+              ),
+              subtitle: Text(
+                '${profile.weightKg.toStringAsFixed(1)} kg → ${profile.targetWeightKg.toStringAsFixed(1)} kg\n'
+                    '${profile.mealsPerDay} ${_tr(lang, 'meals per day', 'étkezés naponta', 'mese pe zi')}',
+              ),
+              isThreeLine: true,
+              trailing: IconButton(
+                icon: const Icon(Icons.edit_outlined),
+                tooltip: _tr(
+                  lang,
+                  'Edit profile',
+                  'Profil szerkesztése',
+                  'Editează profilul',
+                ),
+                onPressed: () => _editBodyStats(context, profile),
+              ),
+            ),
+          ),
+          NutritionSummary(profile: profile),
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        _tr(
+                          lang,
+                          'Weight progress',
+                          'Testsúly alakulása',
+                          'Evoluția greutății',
+                        ),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      FilledButton.icon(
+                        onPressed: () => _showLogWeightDialog(context, profile),
+                        icon: const Icon(Icons.monitor_weight_outlined),
+                        label: Text(
+                          _tr(
+                            lang,
+                            'Log weight',
+                            'Súly rögzítése',
+                            'Înregistrează greutatea',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  WeightChart(
+                    entries: weightLogs,
+                    targetWeightKg: profile.targetWeightKg,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
           // Cloud Account Card
           Card(
             child: Padding(
@@ -144,89 +209,61 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
 
-          // Goal & Pace Card
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${profile.heightCm} cm • '
-                              '${profile.weightKg.toStringAsFixed(1)} kg → '
-                              '${profile.targetWeightKg.toStringAsFixed(1)} kg',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Edit body stats',
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: () => _editBodyStats(context, profile),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    '${AppStrings.t(lang, 'pace')}: ${profile.paceKgPerWeek} kg/week',
-                  ),
-                  Slider(
-                    value: profile.paceKgPerWeek.clamp(-1.0, 0.5),
-                    min: -1.0,
-                    max: 0.5,
-                    divisions: 6,
-                    label: '${profile.paceKgPerWeek} kg/w',
-                    onChanged: (v) {
-                      final rounded = (v * 4).round() / 4.0;
-                      ref.read(profileProvider.notifier).update(
-                        profile.copyWith(paceKgPerWeek: rounded),
-                      );
-                    },
-                  ),
-                  if (calc.estimatedGoalDate != null)
-                    Text(
-                      'Estimated goal date: ${DateFormat('yyyy-MM-dd').format(calc.estimatedGoalDate!)}',
-                      style: const TextStyle(color: Color(0xFF22C55E)),
-                    ),
-                  if (calc.isTooLow)
-                    const Text(
-                      'Warning: Daily calories below 1500 kcal are aggressive.',
-                      style: TextStyle(color: Colors.amber),
-                    ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Active Targets: ${profile.targetKcal} kcal | '
-                        'P: ${profile.targetProtein}g | C: ${profile.targetCarbs}g | F: ${profile.targetFat}g',
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: () {
-                        ref.read(profileProvider.notifier).update(
-                          profile.copyWith(
-                            targetKcal: calc.kcal,
-                            targetProtein: calc.protein,
-                            targetCarbs: calc.carbs,
-                            targetFat: calc.fat,
-                          ),
-                        );
-                      },
-                      child: Text(AppStrings.t(lang, 'recalculate')),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+  Future<void> _showLogWeightDialog(
+      BuildContext context,
+      UserProfile profile,
+      ) async {
+    final weightCtrl = TextEditingController(
+      text: profile.weightKg.toStringAsFixed(1),
+    );
+    final dateKey = DateFormat('yyyy-MM-dd').format(DateTime.now());
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Log Weight ($dateKey)'),
+        content: TextField(
+          controller: weightCtrl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'Weight (kg)'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final val = double.tryParse(
+                weightCtrl.text.trim().replaceAll(',', '.'),
+              );
+              if (val == null || !val.isFinite || val < 30 || val > 350) return;
+
+              await ref
+                  .read(weightLogsProvider.notifier)
+                  .logWeight(dateKey, val);
+              await ref
+                  .read(profileProvider.notifier)
+                  .update(
+                profile.copyWith(
+                  weightKg: val,
+                  paceKgPerWeek:
+                  (profile.targetWeightKg - val) *
+                      profile.paceKgPerWeek <=
+                      0
+                      ? 0
+                      : profile.paceKgPerWeek,
+                ),
+              );
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Save'),
           ),
         ],
       ),
@@ -234,122 +271,48 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _editBodyStats(BuildContext context, UserProfile profile) async {
-    final heightCtrl = TextEditingController(text: '${profile.heightCm}');
-    final weightCtrl = TextEditingController(
-      text: profile.weightKg.toStringAsFixed(1),
-    );
-    final targetCtrl = TextEditingController(
-      text: profile.targetWeightKg.toStringAsFixed(1),
-    );
-    final ageCtrl = TextEditingController(text: '${profile.age}');
-    String activity = profile.activityLevel;
-
     await showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Body Stats'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: heightCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Height (cm)'),
-                ),
-                TextField(
-                  controller: weightCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Current Weight (kg)',
-                  ),
-                ),
-                TextField(
-                  controller: targetCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Target Weight (kg)',
-                  ),
-                ),
-                TextField(
-                  controller: ageCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Age'),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  value: activity,
-                  decoration: const InputDecoration(
-                    labelText: 'Activity Level',
-                  ),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'sedentary',
-                      child: Text('Sedentary'),
+      builder: (ctx) => Dialog(
+        child: SizedBox(
+          width: 560,
+          height: MediaQuery.sizeOf(ctx).height * .85,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        AppStrings.t(profile.lang, 'profile_goals'),
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                    DropdownMenuItem(value: 'light', child: Text('Light')),
-                    DropdownMenuItem(
-                      value: 'moderate',
-                      child: Text('Moderate (Gym 3-4x)'),
+                    IconButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close),
                     ),
-                    DropdownMenuItem(value: 'active', child: Text('Active')),
                   ],
-                  onChanged: (v) {
-                    if (v != null) setDialogState(() => activity = v);
-                  },
                 ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final h = int.tryParse(heightCtrl.text.trim()) ?? profile.heightCm;
-                final w =
-                    double.tryParse(weightCtrl.text.trim()) ?? profile.weightKg;
-                final tw = double.tryParse(targetCtrl.text.trim()) ??
-                    profile.targetWeightKg;
-                final a = int.tryParse(ageCtrl.text.trim()) ?? profile.age;
-
-                final updated = profile.copyWith(
-                  heightCm: h,
-                  weightKg: w,
-                  targetWeightKg: tw,
-                  age: a,
-                  activityLevel: activity,
-                );
-                final calc = MacroCalculator.calculate(
-                  heightCm: updated.heightCm,
-                  weightKg: updated.weightKg,
-                  targetWeightKg: updated.targetWeightKg,
-                  age: updated.age,
-                  gender: updated.gender,
-                  activityLevel: updated.activityLevel,
-                  paceKgPerWeek: updated.paceKgPerWeek,
-                );
-
-                ref.read(profileProvider.notifier).update(
-                  updated.copyWith(
-                    targetKcal: calc.kcal,
-                    targetProtein: calc.protein,
-                    targetCarbs: calc.carbs,
-                    targetFat: calc.fat,
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(20),
+                  child: ProfileSettingsForm(
+                    initialProfile: profile,
+                    onSave: (updated) async {
+                      await ref.read(profileProvider.notifier).update(updated);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
                   ),
-                );
-                Navigator.pop(ctx);
-              },
-              child: const Text('Save'),
-            ),
-          ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -373,9 +336,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Auth error: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Auth error: $e')));
       }
     } finally {
       if (mounted) setState(() => _syncing = false);
@@ -387,11 +350,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final profile = ref.read(profileProvider);
     final prefs = ref.read(foodPrefsProvider);
     final logs = ref.read(dailyLogsProvider);
+    final weights = ref.read(weightLogsProvider);
+    final customFoods = ref.read(customFoodsProvider);
 
     await sync.syncProfile(profile);
     await sync.syncFoodPrefs(prefs.favorites, prefs.excluded);
     for (final entry in logs) {
       await sync.upsertDailyLog(entry);
+    }
+    for (final w in weights) {
+      await sync.upsertWeightLog(w);
+    }
+    for (final cf in customFoods) {
+      await sync.upsertCustomFood(cf);
     }
   }
 
@@ -399,13 +370,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     setState(() => _syncing = true);
     try {
       final sync = ref.read(syncServiceProvider);
+      final cache = ref.read(hiveCacheProvider);
+
       final cloudProfile = await sync.fetchProfile();
       if (cloudProfile != null) {
         await ref.read(profileProvider.notifier).update(cloudProfile);
       }
       final cloudPrefs = await sync.fetchFoodPrefs();
       if (cloudPrefs != null) {
-        final cache = ref.read(hiveCacheProvider);
         await cache.saveFavoriteIds(cloudPrefs.favorites);
         await cache.saveExcludedIds(cloudPrefs.excluded);
         ref.invalidate(foodPrefsProvider);
@@ -413,8 +385,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       final dateKey = ref.read(selectedDateProvider);
       final cloudLogs = await sync.fetchDailyLogs(dateKey);
       if (cloudLogs.isNotEmpty) {
-        await ref.read(hiveCacheProvider).saveDailyLogs(dateKey, cloudLogs);
+        await cache.saveDailyLogs(dateKey, cloudLogs);
         ref.invalidate(dailyLogsProvider);
+      }
+      final cloudWeights = await sync.fetchWeightLogs();
+      if (cloudWeights.isNotEmpty) {
+        await cache.saveWeightLogs(cloudWeights);
+        ref.invalidate(weightLogsProvider);
+      }
+      final cloudCustom = await sync.fetchCustomFoods();
+      if (cloudCustom.isNotEmpty) {
+        await cache.saveCustomFoods(cloudCustom);
+        ref.invalidate(customFoodsProvider);
       }
     } finally {
       if (mounted) setState(() => _syncing = false);

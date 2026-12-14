@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 
 class BarcodeProduct {
@@ -42,7 +43,8 @@ class BarcodeService {
       name: name,
       kcalPer100g: ((nutriments['energy-kcal_100g'] as num?) ?? 0).round(),
       proteinPer100g: ((nutriments['proteins_100g'] as num?) ?? 0).toDouble(),
-      carbsPer100g: ((nutriments['carbohydrates_100g'] as num?) ?? 0).toDouble(),
+      carbsPer100g: ((nutriments['carbohydrates_100g'] as num?) ?? 0)
+          .toDouble(),
       fatPer100g: ((nutriments['fat_100g'] as num?) ?? 0).toDouble(),
     );
   }
