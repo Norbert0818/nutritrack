@@ -53,7 +53,7 @@ class MacroCalculator {
   static List<String> validate({
     required int heightCm,
     required double weightKg,
-    required double targetWeightKg,
+    double? targetWeightKg,
     required int age,
     required String gender,
     required String activityLevel,
@@ -65,9 +65,10 @@ class MacroCalculator {
     if (!weightKg.isFinite || weightKg < 30 || weightKg > 350) {
       errors.add('weight_range');
     }
-    if (!targetWeightKg.isFinite ||
-        targetWeightKg < 30 ||
-        targetWeightKg > 350) {
+    if (targetWeightKg != null &&
+        (!targetWeightKg.isFinite ||
+            targetWeightKg < 30 ||
+            targetWeightKg > 350)) {
       errors.add('target_weight_range');
     }
     if (age < 18 || age > 100) errors.add('adult_age_range');
@@ -82,7 +83,8 @@ class MacroCalculator {
       errors.add('invalid_activity');
     if (!paceKgPerWeek.isFinite || paceKgPerWeek < -1 || paceKgPerWeek > 0.5) {
       errors.add('pace_range');
-    } else if (paceKgPerWeek != 0 &&
+    } else if (targetWeightKg != null &&
+        paceKgPerWeek != 0 &&
         (targetWeightKg - weightKg) * paceKgPerWeek <= 0) {
       errors.add('pace_direction');
     }
@@ -92,7 +94,7 @@ class MacroCalculator {
   static MacroTargets calculate({
     required int heightCm,
     required double weightKg,
-    required double targetWeightKg,
+    double? targetWeightKg,
     required int age,
     required String gender,
     required String activityLevel,
@@ -129,7 +131,8 @@ class MacroCalculator {
     final underweightLoss =
         paceKgPerWeek < 0 &&
             (weightKg / (heightM * heightM) < 18.5 ||
-                targetWeightKg / (heightM * heightM) < 18.5);
+                (targetWeightKg != null &&
+                    targetWeightKg / (heightM * heightM) < 18.5));
     // App safeguards, not universal physiological minimum requirements.
     final energyFloor = gender == 'female' ? 1200 : 1500;
     final minimum = math.max(energyFloor.toDouble(), maintenance * 0.75);
@@ -154,9 +157,10 @@ class MacroCalculator {
     final carbs = ((targetKcal - protein * 4 - fat * 9) / 4).round();
     // 7700 kcal/kg is a rough planning approximation, not a weight forecast.
     final effectivePace = (targetKcal - maintenance) / 1100;
-    final diff = targetWeightKg - weightKg;
+    final diff = targetWeightKg == null ? null : targetWeightKg - weightKg;
     DateTime? goalDate;
     if (!underweightLoss &&
+        diff != null &&
         paceKgPerWeek != 0 &&
         effectivePace.abs() >= 0.01 &&
         diff * effectivePace > 0) {

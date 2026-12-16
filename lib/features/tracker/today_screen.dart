@@ -9,10 +9,13 @@ import 'package:uuid/uuid.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/utils/profile_targets.dart';
 import '../../core/utils/portion_planner.dart';
+import '../../core/utils/offer_pricing.dart';
 import '../../data/local/app_providers.dart';
+import '../../data/local/offer_providers.dart';
 import '../../data/models/models.dart';
 import 'widgets/calorie_progress_bar.dart';
 import '../profile/widgets/nutrition_summary.dart';
+import '../offers/offer_widgets.dart';
 
 class TodayScreen extends ConsumerWidget {
   const TodayScreen({super.key});
@@ -84,6 +87,7 @@ class TodayScreen extends ConsumerWidget {
     ); // Rebuild calendar dots after weekly generation
     final recipesAsync = ref.watch(recipesProvider);
     final cache = ref.watch(hiveCacheProvider);
+    final offerState = ref.watch(offersProvider);
     final lang = profile.lang;
 
     final waterTargetMl = ProfileTargets.drinkGoalMl(profile);
@@ -91,6 +95,21 @@ class TodayScreen extends ConsumerWidget {
     final plannedKcal = logs.fold<int>(0, (sum, entry) => sum + entry.calories);
 
     final selectedDate = DateTime.tryParse(selectedDateStr) ?? DateTime.now();
+    final planNeeds =
+    offerState.preferences.enabled && recipesAsync.valueOrNull != null
+        ? OfferPricing.forLogs([
+      for (var i = 0; i < 7; i++)
+        ...cache.loadDailyLogs(
+          DateFormat('yyyy-MM-dd').format(
+            DateTime(
+              selectedDate.year,
+              selectedDate.month,
+              selectedDate.day + i,
+            ),
+          ),
+        ),
+    ], recipesAsync.valueOrNull!)
+        : <IngredientNeed>[];
     final now = DateTime.now();
     final todayDate = DateTime(now.year, now.month, now.day);
 
@@ -312,6 +331,16 @@ class TodayScreen extends ConsumerWidget {
                 const SizedBox(height: 14),
 
                 // Single-day & 7-day Plan Generators
+                OffersShortcut(lang: lang),
+                if (planNeeds.isNotEmpty)
+                  OfferBasketSummary(
+                    quote: offerState.pricing(selectedDateStr).quote(planNeeds),
+                    preferences: offerState.preferences,
+                    purchaseDate: offerState.preferences.purchaseDay(
+                      selectedDateStr,
+                    ),
+                    lang: lang,
+                  ),
                 recipesAsync.when(
                   data: (recipes) => Row(
                     children: [
@@ -722,16 +751,22 @@ class TodayScreen extends ConsumerWidget {
     ref.read(planGeneratingProvider.notifier).state = true;
     try {
       final notifier = ref.read(dailyLogsProvider.notifier);
+      final offers = ref.read(offersProvider);
+      final pricing = offers.preferences.enabled
+          ? offers.pricing(ref.read(selectedDateProvider))
+          : null;
       final issues = week
           ? await notifier.generateWeeklyPlan(
         allRecipes: recipes,
         profile: profile,
         prefs: prefs,
+        offerPricing: pricing,
       )
           : await notifier.generateDailyPlan(
         allRecipes: recipes,
         profile: profile,
         prefs: prefs,
+        offerPricing: pricing,
       );
       ref.read(planVersionProvider.notifier).state++;
       if (context.mounted) {

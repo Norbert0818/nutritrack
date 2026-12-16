@@ -6,6 +6,8 @@ import '../../core/l10n/app_strings.dart';
 import '../../core/utils/portion_planner.dart';
 import '../../data/local/app_providers.dart';
 import '../../data/models/models.dart';
+import '../../core/l10n/account_strings.dart';
+import 'custom_recipes_screen.dart';
 
 class RecipesScreen extends ConsumerStatefulWidget {
   const RecipesScreen({super.key});
@@ -28,7 +30,37 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
     final lang = profile.lang;
 
     return Scaffold(
-      appBar: AppBar(title: Text(AppStrings.t(lang, 'tab_recipes'))),
+      appBar: AppBar(
+        title: Text(AppStrings.t(lang, 'tab_recipes')),
+        actions: [
+          IconButton(
+            tooltip: accountText(
+              lang,
+              'My recipes',
+              'Saját receptek',
+              'Rețetele mele',
+            ),
+            icon: const Icon(Icons.menu_book_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const CustomRecipesScreen(),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: accountText(
+              lang,
+              'New recipe',
+              'Új recept',
+              'Rețetă nouă',
+            ),
+            icon: const Icon(Icons.add),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const CustomRecipeForm()),
+            ),
+          ),
+        ],
+      ),
       body: Column(
         children: [
           Padding(
@@ -107,14 +139,35 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
                   itemCount: filtered.length,
                   itemBuilder: (context, index) {
                     final r = filtered[index];
-                    final portion = PortionPlanner.forProfile(r, profile);
+                    final portion = r.customNutrition == null
+                        ? PortionPlanner.forProfile(r, profile)
+                        : RecipePortion(
+                      r,
+                      1 / r.servings,
+                      null,
+                      r.nutrition.scaled(1 / r.servings),
+                    );
                     final isFav = prefs.favorites.contains(r.id);
                     final isExcl = prefs.excluded.contains(r.id);
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: ListTile(
-                        onTap: () => _showRecipeDetails(context, r, profile),
+                        onTap: () {
+                          if (r.customNutrition != null) {
+                            final own = ref
+                                .read(customRecipesProvider)
+                                .firstWhere((recipe) => recipe.id == r.id);
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    CustomRecipeDetails(recipe: own),
+                              ),
+                            );
+                          } else {
+                            _showRecipeDetails(context, r, profile);
+                          }
+                        },
                         title: Text(
                           r.title.of(lang),
                           style: TextStyle(

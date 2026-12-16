@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/utils/profile_targets.dart';
 import '../../core/utils/portion_planner.dart';
+import '../../core/utils/offer_pricing.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -12,11 +13,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/models.dart';
+import '../models/custom_recipe.dart';
 import '../services/barcode_service.dart';
 import '../services/photo_ai_service.dart';
 import '../services/recipe_repository.dart';
 import '../services/sync_service.dart';
 import 'hive_cache.dart';
+import 'auth_providers.dart';
 
 // All mutations save locally first. A failed background upload must not
 // become an unhandled Future error or prevent using the app offline.
@@ -28,14 +31,22 @@ void _queueSync(Future<void> request) {
   );
 }
 
-final hiveCacheProvider = Provider<HiveCache>((ref) => HiveCache());
+final hiveCacheProvider = Provider<HiveCache>(
+      (ref) => HiveCache(accountId: ref.watch(currentAccountProvider)?.id),
+);
 
 final syncServiceProvider = Provider<SyncService>(
-      (ref) => SyncService(Supabase.instance.client),
+      (ref) => SyncService(
+    Supabase.instance.client,
+    ownerId: ref.watch(currentAccountProvider)?.id,
+  ),
 );
 
 final photoAiServiceProvider = Provider<PhotoAiService>(
-      (ref) => PhotoAiService(Supabase.instance.client),
+      (ref) => PhotoAiService(
+    Supabase.instance.client,
+    auth: ref.watch(authServiceProvider),
+  ),
 );
 
 final barcodeServiceProvider = Provider<BarcodeService>(
@@ -46,9 +57,45 @@ final recipeRepositoryProvider = Provider<RecipeRepository>(
       (ref) => RecipeRepository(),
 );
 
-final recipesProvider = FutureProvider<List<Recipe>>((ref) {
+final baseRecipesProvider = FutureProvider<List<Recipe>>((ref) {
   return ref.read(recipeRepositoryProvider).loadRecipes();
 });
+final recipesProvider = FutureProvider<List<Recipe>>((ref) async {
+  final custom = ref.watch(customRecipesProvider);
+  try {
+    return [
+      ...await ref.watch(baseRecipesProvider.future),
+      ...custom.map((recipe) => recipe.asRecipe),
+    ];
+  } catch (_) {
+    if (custom.isEmpty) rethrow;
+    return custom.map((recipe) => recipe.asRecipe).toList();
+  }
+});
+
+class CustomRecipesNotifier extends StateNotifier<List<CustomRecipe>> {
+  final HiveCache cache;
+  final SyncService sync;
+  CustomRecipesNotifier(this.cache, this.sync)
+      : super(cache.loadCustomRecipes());
+  Future<void> add(CustomRecipe recipe) async {
+    recipe.validate();
+    if (state.any((item) => item.id == recipe.id))
+      throw const FormatException('Use a new recipe ID');
+    final next = [...state, recipe];
+    await cache.saveCustomRecipes(next);
+    if (mounted) state = next;
+    _queueSync(sync.syncCustomRecipe(recipe));
+  }
+}
+
+final customRecipesProvider =
+StateNotifierProvider<CustomRecipesNotifier, List<CustomRecipe>>(
+      (ref) => CustomRecipesNotifier(
+    ref.watch(hiveCacheProvider),
+    ref.watch(syncServiceProvider),
+  ),
+);
 
 final selectedDateProvider = StateProvider<String>(
       (ref) => DateFormat('yyyy-MM-dd').format(DateTime.now()),
@@ -57,6 +104,51 @@ final selectedDateProvider = StateProvider<String>(
 /// Bumped whenever multi-day plans are generated so Shopping & calendar dots refresh.
 final planVersionProvider = StateProvider<int>((ref) => 0);
 final planGeneratingProvider = StateProvider<bool>((ref) => false);
+
+class ProfileSetupNotifier extends StateNotifier<bool> {
+  final HiveCache cache;
+  ProfileSetupNotifier(this.cache) : super(cache.onboardingComplete);
+  Future<void> complete() async {
+    await cache.setOnboardingComplete(true);
+    if (mounted) state = true;
+  }
+
+  Future<void> restoreLegacy() async {
+    await cache.restoreLegacyGuest();
+    if (mounted) state = cache.onboardingComplete;
+  }
+}
+
+final profileSetupProvider = StateNotifierProvider<ProfileSetupNotifier, bool>(
+      (ref) => ProfileSetupNotifier(ref.watch(hiveCacheProvider)),
+);
+
+// Cloud loading is separate from authentication: a missing table must never
+// turn a successful login into an apparent password/registration error.
+final accountBootstrapProvider = FutureProvider<void>((ref) async {
+  final account = ref.watch(currentAccountProvider),
+      cache = ref.watch(hiveCacheProvider);
+  final sync = ref.watch(syncServiceProvider);
+  if (account == null || cache.hasSavedProfile) return;
+  var active = true;
+  ref.onDispose(() => active = false);
+  final values = await Future.wait<Object?>([
+    sync.fetchProfile(),
+    sync.fetchCustomRecipes(),
+  ]).timeout(const Duration(seconds: 15));
+  if (!active) return;
+  await cache.saveCustomRecipes(values[1] as List<CustomRecipe>);
+  if (!active) return;
+  ref.invalidate(customRecipesProvider);
+  final profile = values[0] as UserProfile?;
+  if (profile == null) return;
+  ProfileTargets.calculate(profile);
+  await cache.saveProfile(ProfileTargets.migrate(profile));
+  await cache.setOnboardingComplete(true);
+  if (!active) return;
+  ref.invalidate(profileProvider);
+  ref.invalidate(profileSetupProvider);
+});
 
 // User Profile Notifier
 class ProfileNotifier extends StateNotifier<UserProfile> {
@@ -77,8 +169,8 @@ class ProfileNotifier extends StateNotifier<UserProfile> {
 
 final profileProvider = StateNotifierProvider<ProfileNotifier, UserProfile>(
       (ref) => ProfileNotifier(
-    ref.read(hiveCacheProvider),
-    ref.read(syncServiceProvider),
+    ref.watch(hiveCacheProvider),
+    ref.watch(syncServiceProvider),
   ),
 );
 
@@ -140,8 +232,8 @@ class FoodPrefsNotifier extends StateNotifier<FoodPrefsState> {
 final foodPrefsProvider =
 StateNotifierProvider<FoodPrefsNotifier, FoodPrefsState>(
       (ref) => FoodPrefsNotifier(
-    ref.read(hiveCacheProvider),
-    ref.read(syncServiceProvider),
+    ref.watch(hiveCacheProvider),
+    ref.watch(syncServiceProvider),
   ),
 );
 
@@ -200,6 +292,8 @@ class DailyLogsNotifier extends StateNotifier<List<DailyLogEntry>> {
     required FoodPrefsState prefs,
     required Set<String> recentRecipeIds,
     required Random random,
+    OfferPricing? offerPricing,
+    List<IngredientNeed> previousNeeds = const [],
   }) async {
     final existing = dateKey == _dateKey
         ? state
@@ -215,6 +309,16 @@ class DailyLogsNotifier extends StateNotifier<List<DailyLogEntry>> {
       retained: retained,
       recentRecipeIds: recentRecipeIds,
       random: random,
+      hasOffer: offerPricing?.hasOfferForRecipe,
+      offerPreference: offerPricing == null
+          ? null
+          : (portion, earlier) => offerPricing.preference([
+        ...previousNeeds,
+        ...OfferPricing.forLogs(retained, allRecipes),
+        for (final meal in earlier)
+          ...OfferPricing.forPortion(meal.portion),
+        ...OfferPricing.forPortion(portion),
+      ]),
     );
     // Missing all candidates is an input problem: preserve the existing day.
     if (result.meals.isEmpty &&
@@ -255,6 +359,7 @@ class DailyLogsNotifier extends StateNotifier<List<DailyLogEntry>> {
     required List<Recipe> allRecipes,
     required UserProfile profile,
     required FoodPrefsState prefs,
+    OfferPricing? offerPricing,
   }) {
     return _generateForDate(
       dateKey: _dateKey,
@@ -263,6 +368,7 @@ class DailyLogsNotifier extends StateNotifier<List<DailyLogEntry>> {
       prefs: prefs,
       recentRecipeIds: state.map((e) => e.recipeId).whereType<String>().toSet(),
       random: Random(),
+      offerPricing: offerPricing,
     );
   }
 
@@ -271,12 +377,14 @@ class DailyLogsNotifier extends StateNotifier<List<DailyLogEntry>> {
     required UserProfile profile,
     required FoodPrefsState prefs,
     int days = 7,
+    OfferPricing? offerPricing,
   }) async {
     if (days < 1 || days > 31) throw ArgumentError.value(days, 'days');
     final start = DateTime.parse(_dateKey);
     final random = Random();
     final recent = <String>{};
     final issues = <String>{};
+    final previousNeeds = <IngredientNeed>[];
     for (var i = 0; i < days; i++) {
       final date = DateTime(start.year, start.month, start.day + i);
       issues.addAll(
@@ -287,8 +395,17 @@ class DailyLogsNotifier extends StateNotifier<List<DailyLogEntry>> {
           prefs: prefs,
           recentRecipeIds: recent,
           random: random,
+          offerPricing: offerPricing,
+          previousNeeds: previousNeeds,
         ),
       );
+      if (offerPricing != null)
+        previousNeeds.addAll(
+          OfferPricing.forLogs(
+            _cache.loadDailyLogs(DateFormat('yyyy-MM-dd').format(date)),
+            allRecipes,
+          ),
+        );
     }
     return issues.toList();
   }
@@ -298,8 +415,8 @@ final dailyLogsProvider =
 StateNotifierProvider<DailyLogsNotifier, List<DailyLogEntry>>((ref) {
   final dateKey = ref.watch(selectedDateProvider);
   return DailyLogsNotifier(
-    ref.read(hiveCacheProvider),
-    ref.read(syncServiceProvider),
+    ref.watch(hiveCacheProvider),
+    ref.watch(syncServiceProvider),
     dateKey,
   );
 });
@@ -333,8 +450,8 @@ final waterIntakeProvider = StateNotifierProvider<WaterIntakeNotifier, int>((
     ) {
   final dateKey = ref.watch(selectedDateProvider);
   return WaterIntakeNotifier(
-    ref.read(hiveCacheProvider),
-    ref.read(syncServiceProvider),
+    ref.watch(hiveCacheProvider),
+    ref.watch(syncServiceProvider),
     dateKey,
   );
 });
@@ -372,8 +489,8 @@ class WeightLogsNotifier extends StateNotifier<List<WeightLogEntry>> {
 final weightLogsProvider =
 StateNotifierProvider<WeightLogsNotifier, List<WeightLogEntry>>(
       (ref) => WeightLogsNotifier(
-    ref.read(hiveCacheProvider),
-    ref.read(syncServiceProvider),
+    ref.watch(hiveCacheProvider),
+    ref.watch(syncServiceProvider),
   ),
 );
 
@@ -409,7 +526,7 @@ class CustomFoodsNotifier extends StateNotifier<List<CustomFoodItem>> {
 final customFoodsProvider =
 StateNotifierProvider<CustomFoodsNotifier, List<CustomFoodItem>>(
       (ref) => CustomFoodsNotifier(
-    ref.read(hiveCacheProvider),
-    ref.read(syncServiceProvider),
+    ref.watch(hiveCacheProvider),
+    ref.watch(syncServiceProvider),
   ),
 );

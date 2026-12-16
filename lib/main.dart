@@ -4,6 +4,8 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/l10n/app_strings.dart';
+import 'core/config/app_config.dart';
+import 'data/local/auth_providers.dart';
 import 'data/local/app_providers.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/photo_ai/photo_ai_screen.dart';
@@ -12,16 +14,19 @@ import 'features/profile/profile_screen.dart';
 import 'features/shopping/shopping_screen.dart';
 import 'features/tracker/today_screen.dart';
 
-const String supabaseUrl = 'https://fwbzqxcshskepagjxmrq.supabase.co';
-const String supabaseAnonKey = 'sb_publishable_BMzw2Xg0FXY068jDfoUwZA_EYriszyL';
+final appNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   await Hive.initFlutter();
   await Hive.openBox('nutritrack_cache');
+  await Hive.box('nutritrack_cache').delete('gemini_api_key');
 
-  await Supabase.initialize(url: supabaseUrl, publishableKey: supabaseAnonKey);
+  await Supabase.initialize(
+    url: AppConfig.supabaseUrl,
+    publishableKey: AppConfig.supabasePublishableKey,
+  );
 
   runApp(const ProviderScope(child: NutriTrackApp()));
 }
@@ -31,8 +36,20 @@ class NutriTrackApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen<String?>(
+      currentAccountProvider.select((account) => account?.id),
+          (old, next) {
+        if (old != next)
+          WidgetsBinding.instance.addPostFrameCallback(
+                (_) => appNavigatorKey.currentState?.popUntil(
+                  (route) => route.isFirst,
+            ),
+          );
+      },
+    );
     final language = ref.watch(profileProvider).lang;
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: 'NutriTrack',
       locale: Locale(language),
       supportedLocales: const [Locale('hu'), Locale('ro'), Locale('en')],
@@ -51,32 +68,24 @@ class NutriTrackApp extends ConsumerWidget {
   }
 }
 
-class _AppGate extends StatefulWidget {
+class _AppGate extends ConsumerWidget {
   const _AppGate();
 
   @override
-  State<_AppGate> createState() => _AppGateState();
-}
-
-class _AppGateState extends State<_AppGate> {
-  late bool _onboardingDone;
-
-  @override
-  void initState() {
-    super.initState();
-    _onboardingDone =
-    Hive.box('nutritrack_cache').get('onboarding_done', defaultValue: false)
-    as bool;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!_onboardingDone) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = ref.watch(currentAccountProvider);
+    final boot = ref.watch(accountBootstrapProvider);
+    final ready = ref.watch(profileSetupProvider);
+    if (account != null && boot.isLoading)
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (!ready) {
       return OnboardingScreen(
-        onCompleted: () => setState(() => _onboardingDone = true),
+        key: ValueKey('setup:${account?.id ?? 'guest'}'),
+        cloudUnavailable: boot.hasError,
+        onCompleted: () => ref.invalidate(profileSetupProvider),
       );
     }
-    return const MainShell();
+    return MainShell(key: ValueKey('main:${account?.id ?? 'guest'}'));
   }
 }
 

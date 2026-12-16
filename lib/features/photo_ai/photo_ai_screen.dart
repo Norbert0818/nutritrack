@@ -1,310 +1,367 @@
 import 'dart:io';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hive_flutter/hive_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/l10n/app_strings.dart';
+import '../../core/l10n/account_strings.dart';
+import '../../core/l10n/photo_strings.dart';
 import '../../data/local/app_providers.dart';
+import '../../data/local/auth_providers.dart';
 import '../../data/models/models.dart';
+import '../../data/models/meal_analysis.dart';
+import '../../data/services/photo_ai_service.dart';
+import '../../data/services/meal_camera.dart';
+import '../auth/auth_screen.dart';
+import 'capture_meal_screen.dart';
+
+final mealGalleryPickerProvider = Provider<Future<MealPhoto?> Function()>(
+      (ref) => () async {
+    final file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 85,
+    );
+    return file == null
+        ? null
+        : MealPhoto(File(file.path), await file.readAsBytes());
+  },
+);
 
 class PhotoAiScreen extends ConsumerStatefulWidget {
   const PhotoAiScreen({super.key});
-
   @override
   ConsumerState<PhotoAiScreen> createState() => _PhotoAiScreenState();
 }
 
 class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
-  final _picker = ImagePicker();
-  final _hintCtrl = TextEditingController();
-
-  File? _imageFile;
-  String _plateSize = 'medium';
-  String _mealSlot = 'lunch';
-  double _portionMultiplier = 1.0;
-  bool _loading = false;
-  Map<String, dynamic>? _result;
+  final _hint = TextEditingController();
+  MealPhoto? _photo;
+  MealAnalysis? _result;
+  String _plate = 'medium', _slot = 'lunch';
+  double _multiplier = 1;
+  bool _loading = false, _saved = false;
   String? _error;
-
+  int _operation = 0;
   @override
   void dispose() {
-    _hintCtrl.dispose();
+    _operation++;
+    _hint.dispose();
     super.dispose();
   }
 
-  Future<void> _pickImage(ImageSource source) async {
-    final picked = await _picker.pickImage(source: source);
-    if (picked == null) return;
-    setState(() {
-      _imageFile = File(picked.path);
-      _result = null;
-      _error = null;
-      _portionMultiplier = 1.0;
-    });
+  void _clear() {
+    _operation++;
+    _photo = null;
+    _result = null;
+    _loading = false;
+    _saved = false;
+    _error = null;
+    _hint.clear();
   }
 
-  Future<void> _analyze() async {
-    if (_imageFile == null) return;
-    final lang = ref.read(profileProvider).lang;
-
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-
+  Future<void> _pick(bool camera) async {
+    final owner = ref.read(currentAccountProvider)?.id;
+    if (owner == null || _loading) return;
+    final lang = ref.read(profileProvider).lang, operation = ++_operation;
+    setState(() => _loading = true);
     try {
-      final data = await ref
-          .read(photoAiServiceProvider)
-          .analyzeMeal(
-        imageFile: _imageFile!,
-        plateSize: _plateSize,
-        lang: lang,
-        userHint: _hintCtrl.text.trim(),
-      );
-      setState(() => _result = Map<String, dynamic>.from(data as Map));
-    } catch (e) {
-      setState(() => _error = e.toString());
+      final photo = camera
+          ? await Navigator.of(context).push<MealPhoto>(
+        MaterialPageRoute(builder: (_) => CaptureMealScreen(lang: lang)),
+      )
+          : await ref.read(mealGalleryPickerProvider)();
+      if (!mounted ||
+          operation != _operation ||
+          ref.read(currentAccountProvider)?.id != owner)
+        return;
+      if (photo != null)
+        setState(() {
+          _photo = photo;
+          _result = null;
+          _error = null;
+          _multiplier = 1;
+          _saved = false;
+        });
+    } catch (_) {
+      if (mounted && operation == _operation)
+        setState(() => _error = 'invalid_image');
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && operation == _operation) setState(() => _loading = false);
     }
   }
 
-  Future<void> _openApiKeyDialog() async {
-    final box = Hive.box('nutritrack_cache');
-    final ctrl = TextEditingController(
-      text: (box.get('gemini_api_key') as String?) ?? '',
-    );
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Gemini API Key'),
-        content: TextField(
-          controller: ctrl,
-          decoration: const InputDecoration(
-            hintText: 'AIzaSy...',
-            labelText: 'Google AI Studio API Key',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await box.put('gemini_api_key', ctrl.text.trim());
-              if (ctx.mounted) Navigator.pop(ctx);
-              if (mounted) {
-                setState(() {});
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('API key saved')));
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
+  Future<void> _analyze() async {
+    final owner = ref.read(currentAccountProvider)?.id, photo = _photo;
+    if (owner == null || photo == null || _loading) return;
+    final lang = ref.read(profileProvider).lang,
+        operation = ++_operation,
+        service = ref.read(photoAiServiceProvider);
+    setState(() {
+      _loading = true;
+      _error = null;
+      _saved = false;
+      _result = null;
+    });
+    try {
+      final result = await service.analyzeMeal(
+        imageFile: photo.file,
+        plateSize: _plate,
+        lang: lang,
+        userHint: _hint.text.trim(),
+      );
+      if (mounted &&
+          operation == _operation &&
+          ref.read(currentAccountProvider)?.id == owner)
+        setState(() => _result = result);
+    } on PhotoAiFailure catch (error) {
+      if (mounted && operation == _operation)
+        setState(() => _error = error.code);
+    } catch (_) {
+      if (mounted && operation == _operation)
+        setState(() => _error = 'analysis_failed');
+    } finally {
+      if (mounted && operation == _operation) setState(() => _loading = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final lang = ref.watch(profileProvider).lang;
-    final selectedDate = ref.watch(selectedDateProvider);
-
+    final lang = ref.watch(profileProvider).lang,
+        account = ref.watch(currentAccountProvider),
+        date = ref.watch(selectedDateProvider);
+    String t(String en, String hu, String ro) => accountText(lang, en, hu, ro);
+    ref.listen<String?>(currentAccountProvider.select((value) => value?.id), (
+        old,
+        next,
+        ) {
+      if (old != next && mounted) setState(_clear);
+    });
     return Scaffold(
-      appBar: AppBar(
-        title: Text('${AppStrings.t(lang, 'tab_photo_ai')} ($selectedDate)'),
-        actions: [
-          IconButton(
-            tooltip: 'Gemini API Key',
-            icon: const Icon(Icons.key),
-            onPressed: _openApiKeyDialog,
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Row(
+      appBar: AppBar(title: Text(AppStrings.t(lang, 'tab_photo_ai'))),
+      body: account == null
+          ? Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: () => _pickImage(ImageSource.camera),
-                  icon: const Icon(Icons.camera_alt),
-                  label: Text(AppStrings.t(lang, 'take_photo')),
+              const Icon(Icons.lock_outline, size: 48),
+              const SizedBox(height: 16),
+              Text(
+                photoMessage(lang, 'login_required'),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                icon: const Icon(Icons.login),
+                label: Text(
+                  t(
+                    'Sign in / Register',
+                    'Bejelentkezés / Regisztráció',
+                    'Autentificare / Înregistrare',
+                  ),
+                ),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const AuthScreen(),
+                  ),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: () => _pickImage(ImageSource.gallery),
-                  icon: const Icon(Icons.photo_library),
-                  label: Text(AppStrings.t(lang, 'pick_gallery')),
-                ),
+            ],
+          ),
+        ),
+      )
+          : ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                key: const Key('photo-camera'),
+                onPressed: _loading ? null : () => _pick(true),
+                icon: const Icon(Icons.camera_alt),
+                label: Text(AppStrings.t(lang, 'take_photo')),
+              ),
+              OutlinedButton.icon(
+                key: const Key('photo-gallery'),
+                onPressed: _loading ? null : () => _pick(false),
+                icon: const Icon(Icons.photo_library),
+                label: Text(AppStrings.t(lang, 'pick_gallery')),
               ),
             ],
           ),
           const SizedBox(height: 16),
-          if (_imageFile != null)
+          if (_photo != null)
             ClipRRect(
               borderRadius: BorderRadius.circular(16),
-              child: Image.file(_imageFile!, height: 220, fit: BoxFit.cover),
+              child: Image.memory(
+                _photo!.bytes,
+                key: const Key('selected-meal-photo'),
+                height: 240,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+              ),
             ),
           const SizedBox(height: 12),
           SegmentedButton<String>(
             segments: [
-              ButtonSegment(
-                value: 'small',
-                label: Text(AppStrings.t(lang, 'plate_small')),
-              ),
-              ButtonSegment(
-                value: 'medium',
-                label: Text(AppStrings.t(lang, 'plate_medium')),
-              ),
-              ButtonSegment(
-                value: 'large',
-                label: Text(AppStrings.t(lang, 'plate_large')),
-              ),
+              for (final size in ['small', 'medium', 'large'])
+                ButtonSegment(
+                  value: size,
+                  label: Text(AppStrings.t(lang, 'plate_$size')),
+                ),
             ],
-            selected: {_plateSize},
-            onSelectionChanged: (s) => setState(() => _plateSize = s.first),
+            selected: {_plate},
+            onSelectionChanged: _loading
+                ? null
+                : (value) => setState(() => _plate = value.first),
           ),
           const SizedBox(height: 12),
           TextField(
-            controller: _hintCtrl,
+            controller: _hint,
+            enabled: !_loading,
+            maxLength: 1000,
             decoration: InputDecoration(
               hintText: AppStrings.t(lang, 'hint_placeholder'),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+              border: const OutlineInputBorder(),
             ),
           ),
-          const SizedBox(height: 12),
           FilledButton(
-            onPressed: (_imageFile == null || _loading) ? null : _analyze,
-            child: _loading
-                ? const SizedBox(
-              height: 20,
-              width: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-                : Text(AppStrings.t(lang, 'analyze_meal')),
+            key: const Key('analyze-photo'),
+            onPressed: _photo == null || _loading ? null : _analyze,
+            child: Text(
+              _loading
+                  ? t(
+                'Please wait…',
+                'Kérlek, várj…',
+                'Te rugăm să aștepți…',
+              )
+                  : AppStrings.t(lang, 'analyze_meal'),
+            ),
           ),
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            Text(_error!, style: const TextStyle(color: Colors.redAccent)),
-          ],
-          if (_result != null) _buildResultCard(lang, selectedDate),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                photoMessage(lang, _error!),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
+          if (_result != null) _resultCard(lang, date),
         ],
       ),
     );
   }
 
-  Widget _buildResultCard(String lang, String selectedDate) {
-    final res = _result!;
-    final kcal = ((res['total_calories'] as num? ?? 0) * _portionMultiplier)
-        .round();
-    final protein = (res['total_protein'] as num? ?? 0) * _portionMultiplier;
-    final carbs = (res['total_carbs'] as num? ?? 0) * _portionMultiplier;
-    final fat = (res['total_fat'] as num? ?? 0) * _portionMultiplier;
-    final items = (res['items'] as List? ?? []);
-
+  Widget _resultCard(String lang, String date) {
+    final result = _result!;
+    String t(String en, String hu, String ro) => accountText(lang, en, hu, ro);
+    final kcal = (result.calories * _multiplier).round(),
+        protein = result.protein * _multiplier,
+        carbs = result.carbs * _multiplier,
+        fat = result.fat * _multiplier;
     return Card(
       margin: const EdgeInsets.only(top: 16),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              res['meal_title']?.toString() ?? 'Meal',
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              result.title,
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 18),
             ),
-            const SizedBox(height: 6),
             Text(
-              '$kcal kcal • P: ${protein.round()}g | C: ${carbs.round()}g | F: ${fat.round()}g',
-              style: const TextStyle(fontWeight: FontWeight.w600),
+              '$kcal kcal • P: ${protein.round()} g • C: ${carbs.round()} g • F: ${fat.round()} g',
             ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              children: [0.75, 1.0, 1.25, 1.5].map((m) {
-                return ChoiceChip(
-                  label: Text('${m}x'),
-                  selected: _portionMultiplier == m,
-                  onSelected: (_) => setState(() => _portionMultiplier = m),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 10),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: ['breakfast', 'lunch', 'snack', 'dinner', 'extra']
-                    .map((slot) {
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ChoiceChip(
-                      label: Text(AppStrings.t(lang, slot)),
-                      selected: _mealSlot == slot,
-                      onSelected: (_) => setState(() => _mealSlot = slot),
-                    ),
-                  );
-                })
-                    .toList(),
+            const SizedBox(height: 8),
+            Text(
+              t(
+                'Photo-based estimate. Check the portion before saving.',
+                'Fotó alapján készült becslés. Mentés előtt ellenőrizd az adagot.',
+                'Estimare pe baza fotografiei. Verifică porția înainte de salvare.',
               ),
             ),
-            const Divider(height: 20),
-            ...items.map((item) {
-              final map = Map<String, dynamic>.from(item as Map);
-              final g = ((map['grams'] as num? ?? 0) * _portionMultiplier)
-                  .round();
-              final c = ((map['calories'] as num? ?? 0) * _portionMultiplier)
-                  .round();
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Text('• ${map['name']} (${g}g) — $c kcal'),
-              );
-            }),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: () {
-                  ref
-                      .read(dailyLogsProvider.notifier)
-                      .addEntry(
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final amount in [.75, 1.0, 1.25, 1.5])
+                  ChoiceChip(
+                    label: Text('${amount}×'),
+                    selected: _multiplier == amount,
+                    onSelected: _saved
+                        ? null
+                        : (_) => setState(() => _multiplier = amount),
+                  ),
+              ],
+            ),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final slot in [
+                  'breakfast',
+                  'lunch',
+                  'snack',
+                  'dinner',
+                  'extra',
+                ])
+                  ChoiceChip(
+                    label: Text(AppStrings.t(lang, slot)),
+                    selected: _slot == slot,
+                    onSelected: _saved
+                        ? null
+                        : (_) => setState(() => _slot = slot),
+                  ),
+              ],
+            ),
+            const Divider(),
+            for (final item in result.items)
+              Text(
+                '${item.name}: ${(item.grams * _multiplier).round()} g • ${(item.calories * _multiplier).round()} kcal',
+              ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: _saved
+                  ? null
+                  : () async {
+                if (ref.read(currentAccountProvider) == null) return;
+                final notifier = ref.read(dailyLogsProvider.notifier);
+                setState(() => _saved = true);
+                try {
+                  await notifier.addEntry(
                     DailyLogEntry(
                       id: const Uuid().v4(),
-                      logDate: selectedDate,
-                      mealSlot: _mealSlot,
+                      logDate: date,
+                      mealSlot: _slot,
                       source: 'photo_ai',
-                      title: res['meal_title']?.toString() ?? 'AI Meal',
+                      title: result.title,
                       calories: kcal,
-                      protein: double.parse(protein.toStringAsFixed(1)),
-                      carbs: double.parse(carbs.toStringAsFixed(1)),
-                      fat: double.parse(fat.toStringAsFixed(1)),
+                      protein: (protein * 10).round() / 10,
+                      carbs: (carbs * 10).round() / 10,
+                      fat: (fat * 10).round() / 10,
                       consumed: true,
                     ),
                   );
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        '${AppStrings.t(lang, 'add_to_today')} ($selectedDate)',
-                      ),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.check),
-                label: Text(
-                  '${AppStrings.t(lang, 'add_to_today')} ($selectedDate)',
-                ),
+                } catch (_) {
+                  if (mounted)
+                    setState(() {
+                      _saved = false;
+                      _error = 'analysis_failed';
+                    });
+                }
+              },
+              icon: const Icon(Icons.check),
+              label: Text(
+                _saved
+                    ? t('Saved', 'Mentve', 'Salvat')
+                    : '${AppStrings.t(lang, 'add_to_today')} ($date)',
               ),
             ),
           ],

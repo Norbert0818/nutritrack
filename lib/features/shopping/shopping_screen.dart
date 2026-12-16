@@ -1,313 +1,240 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 
 import '../../core/l10n/app_strings.dart';
+import '../../core/utils/offer_pricing.dart';
 import '../../data/local/app_providers.dart';
-import '../../data/local/hive_cache.dart';
+import '../../data/local/offer_providers.dart';
+import '../../data/models/catalogue_offer.dart';
 import '../../data/models/models.dart';
+import '../offers/offer_widgets.dart';
 
 class ShoppingScreen extends ConsumerStatefulWidget {
   const ShoppingScreen({super.key});
-
   @override
   ConsumerState<ShoppingScreen> createState() => _ShoppingScreenState();
 }
 
 class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
   int _days = 7;
-  String _storeFilter = 'all';
-  final Set<String> _checked = {};
-
-  String _tr(String lang, String en, String hu, String ro) {
-    if (lang == 'hu') return hu;
-    if (lang == 'ro') return ro;
-    return en;
-  }
-
+  String _store = 'all';
+  final _checked = <String>{};
   @override
   Widget build(BuildContext context) {
-    final profile = ref.watch(profileProvider);
-    final selectedDateStr = ref.watch(selectedDateProvider);
+    final lang = ref.watch(profileProvider).lang;
+    String t(String en, String hu, String ro) => offerText(lang, en, hu, ro);
+    final date = ref.watch(selectedDateProvider),
+        cache = ref.watch(hiveCacheProvider);
+    final offers = ref.watch(offersProvider);
     ref.watch(dailyLogsProvider);
     ref.watch(planVersionProvider);
-    final recipesAsync = ref.watch(recipesProvider);
-    final cache = ref.watch(hiveCacheProvider);
-    final lang = profile.lang;
-
+    final recipes = ref.watch(recipesProvider);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(AppStrings.t(lang, 'shopping_list')),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.copy),
-            onPressed: () {
-              final recipes = recipesAsync.valueOrNull ?? [];
-              final result = _aggregate(
-                cache: cache,
-                startDateStr: selectedDateStr,
-                recipes: recipes,
-                lang: lang,
-              );
-              final text = result.items
-                  .map(
-                    (e) =>
-                '- ${e.name}: ${e.grams.round()} g [${e.store.toUpperCase()}]',
-              )
-                  .join('\n');
-              Clipboard.setData(ClipboardData(text: text));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Shopping list copied')),
-              );
-            },
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
-            child: SegmentedButton<int>(
-              segments: [
-                ButtonSegment(
-                  value: 1,
-                  label: Text(AppStrings.t(lang, 'days_1')),
-                ),
-                ButtonSegment(
-                  value: 3,
-                  label: Text(AppStrings.t(lang, 'days_3')),
-                ),
-                ButtonSegment(
-                  value: 7,
-                  label: Text(AppStrings.t(lang, 'days_7')),
-                ),
-              ],
-              selected: {_days},
-              onSelectionChanged: (s) => setState(() => _days = s.first),
+      appBar: AppBar(title: Text(AppStrings.t(lang, 'shopping_list'))),
+      body: recipes.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (_, _) => Center(
+          child: Text(
+            t(
+              'Recipes could not be loaded.',
+              'A recepteket nem sikerült betölteni.',
+              'Rețetele nu au putut fi încărcate.',
             ),
           ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                for (final store in [
-                  'all',
-                  'lidl',
-                  'penny',
-                  'kaufland',
-                  'carrefour',
-                ])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(
-                        store == 'all'
-                            ? AppStrings.t(lang, 'all_stores')
-                            : store.toUpperCase(),
+        ),
+        data: (data) {
+          final start = DateTime.parse(date), logs = <DailyLogEntry>[];
+          var plannedDays = 0;
+          for (var i = 0; i < _days; i++) {
+            final dayLogs = cache.loadDailyLogs(
+              calendarDay(DateTime(start.year, start.month, start.day + i)),
+            );
+            if (dayLogs.any((e) => e.source == 'plan' && e.recipeId != null))
+              plannedDays++;
+            logs.addAll(dayLogs);
+          }
+          final needs = OfferPricing.forLogs(logs, data);
+          final prefs = offers.preferences.copyWith(
+            stores: _store == 'all'
+                ? offers.preferences.stores
+                : offers.preferences.stores.contains(_store)
+                ? {_store}
+                : <String>{},
+          );
+          final purchaseDate = prefs.purchaseDay(date);
+          final quote = OfferPricing(
+            offers.offers,
+            prefs,
+            purchaseDate,
+          ).quote(needs);
+          final names = {
+            for (final need in needs)
+              need.key: need.ingredient.displayName(lang),
+          };
+          return ListView(
+            padding: const EdgeInsets.all(12),
+            children: [
+              OffersShortcut(lang: lang),
+              const SizedBox(height: 8),
+              SegmentedButton<int>(
+                segments: [
+                  for (final days in [1, 3, 7])
+                    ButtonSegment(
+                      value: days,
+                      label: Text(AppStrings.t(lang, 'days_$days')),
+                    ),
+                ],
+                selected: {_days},
+                onSelectionChanged: (value) =>
+                    setState(() => _days = value.first),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                t(
+                  'Compare prices in',
+                  'Árak összehasonlítása itt',
+                  'Compară prețurile în',
+                ),
+              ),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final store in ['all', ...offerStores])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(
+                            store == 'all'
+                                ? AppStrings.t(lang, 'all_stores')
+                                : store.toUpperCase(),
+                          ),
+                          selected: _store == store,
+                          onSelected: (_) => setState(() => _store = store),
+                        ),
                       ),
-                      selected: _storeFilter == store,
-                      onSelected: (_) => setState(() => _storeFilter = store),
+                  ],
+                ),
+              ),
+              Text(
+                t(
+                  'From $date • $plannedDays/$_days days planned',
+                  '$date-tól • $plannedDays/$_days nap betervezve',
+                  'Din $date • $plannedDays/$_days zile planificate',
+                ),
+              ),
+              if (needs.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    t(
+                      'Generate a meal plan on the Today tab first.',
+                      'Előbb készíts étrendet a Ma fülön.',
+                      'Generează mai întâi un meniu în fila Azi.',
                     ),
                   ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 6),
-          Expanded(
-            child: recipesAsync.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Error: $e')),
-              data: (recipes) {
-                final result = _aggregate(
-                  cache: cache,
-                  startDateStr: selectedDateStr,
-                  recipes: recipes,
+                ),
+              if (needs.isNotEmpty) ...[
+                OfferBasketSummary(
+                  quote: quote,
+                  preferences: prefs,
+                  purchaseDate: purchaseDate,
                   lang: lang,
-                );
-
-                if (result.items.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        _tr(
-                          lang,
-                          'No planned meals found starting from $selectedDateStr. Generate a day or 7-day plan on the Today tab.',
-                          'Nem található betervezett étkezés ettől a naptól: $selectedDateStr. Generálj napi vagy 7 napos étrendet a Ma fülön.',
-                          'Nu există mese planificate începând cu $selectedDateStr. Generează un meniu pe 1 sau 7 zile în fila Azi.',
+                  fullWeek: _days == 7,
+                ),
+                TextButton.icon(
+                  icon: const Icon(Icons.copy),
+                  label: Text(
+                    t(
+                      'Copy shopping list',
+                      'Bevásárlólista másolása',
+                      'Copiază lista',
+                    ),
+                  ),
+                  onPressed: () {
+                    final text = [
+                      '${t('Purchase date', 'Bevásárlás napja', 'Data cumpărăturilor')}: $purchaseDate',
+                      for (final line in quote.purchases)
+                        '${line.offer.store.toUpperCase()} ${line.offer.branch}: ${line.offer.title} • '
+                            '${line.pricedUnits.toStringAsFixed(line.offer.soldByWeight ? 2 : 0)} × ${line.offer.packageText.isEmpty ? '${line.offer.packQuantity} ${line.offer.packUnit}' : line.offer.packageText} • ${line.cost.toStringAsFixed(2)} lei',
+                      for (final need in quote.unknown)
+                        '${names[need.key]}: ${need.quantityKnown ? '${need.grams.round()} g' : ''} • ${t('price unknown', 'ár ismeretlen', 'preț necunoscut')}',
+                      '${t('Known subtotal', 'Ismert részösszeg', 'Subtotal cunoscut')}: ${quote.knownTotal.toStringAsFixed(2)} lei',
+                    ].join('\n');
+                    Clipboard.setData(ClipboardData(text: text));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          t(
+                            'Shopping list copied',
+                            'Bevásárlólista másolva',
+                            'Lista a fost copiată',
+                          ),
                         ),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: Colors.grey.shade400),
+                      ),
+                    );
+                  },
+                ),
+                for (final line in quote.purchases)
+                  Card(
+                    child: CheckboxListTile(
+                      value: _checked.contains(line.offer.id),
+                      onChanged: (value) => setState(() {
+                        value == true
+                            ? _checked.add(line.offer.id)
+                            : _checked.remove(line.offer.id);
+                      }),
+                      title: Text(
+                        '${line.offer.title} • ${line.cost.toStringAsFixed(2)} lei',
+                      ),
+                      subtitle: Text(
+                        '${line.offer.store.toUpperCase()}${line.offer.branch.isEmpty ? '' : ' • ${line.offer.branch}'}\n'
+                            '${line.pricedUnits.toStringAsFixed(line.offer.soldByWeight ? 2 : 0)} × ${line.offer.packQuantity} ${line.offer.packUnit}'
+                            '${line.offer.soldByWeight ? ' • ${t('weighed estimate', 'mérlegelt becslés', 'estimare cântărită')}' : ' • ${t('whole packages', 'teljes csomag', 'ambalaje întregi')}'}\n'
+                            '${line.ingredientKeys.map((key) => names[key] ?? key).join(', ')}: ${line.coveredRecipeGrams.round()} g\n'
+                            '${line.offer.validFrom} – ${line.offer.validTo}',
                       ),
                     ),
-                  );
-                }
-
-                return Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
+                  ),
+                if (quote.unknown.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text(
+                      t(
+                        'Ingredients without a confirmed price',
+                        'Megerősített ár nélküli alapanyagok',
+                        'Ingrediente fără preț confirmat',
                       ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.event_available,
-                            size: 16,
-                            color: result.plannedDaysCount == _days
-                                ? const Color(0xFF22C55E)
-                                : Colors.amber,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              _tr(
-                                lang,
-                                'From $selectedDateStr • ${result.plannedDaysCount}/$_days days planned',
-                                '$selectedDateStr-tól • ${result.plannedDaysCount}/$_days nap betervezve',
-                                'Din $selectedDateStr • ${result.plannedDaysCount}/$_days zile planificate',
-                              ),
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: Colors.grey.shade400,
-                              ),
-                            ),
-                          ),
-                        ],
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                for (final need in quote.unknown)
+                  CheckboxListTile(
+                    value: _checked.contains(need.key),
+                    onChanged: (value) => setState(() {
+                      value == true
+                          ? _checked.add(need.key)
+                          : _checked.remove(need.key);
+                    }),
+                    title: Text(need.ingredient.displayName(lang)),
+                    subtitle: Text(
+                      t(
+                        'Price unknown • assign a product in Shop offers',
+                        'Ár ismeretlen • rendelj hozzá terméket a Bolti akcióknál',
+                        'Preț necunoscut • asociază un produs în Oferte magazine',
                       ),
                     ),
-                    Expanded(
-                      child: ListView.builder(
-                        padding: const EdgeInsets.all(12),
-                        itemCount: result.items.length,
-                        itemBuilder: (_, index) {
-                          final item = result.items[index];
-                          final done = _checked.contains(item.key);
-                          return CheckboxListTile(
-                            value: done,
-                            onChanged: (_) => setState(() {
-                              if (done) {
-                                _checked.remove(item.key);
-                              } else {
-                                _checked.add(item.key);
-                              }
-                            }),
-                            title: Text(
-                              item.name,
-                              style: TextStyle(
-                                decoration: done
-                                    ? TextDecoration.lineThrough
-                                    : null,
-                              ),
-                            ),
-                            subtitle: Text(item.store.toUpperCase()),
-                            secondary: Text(
-                              '${item.grams.round()} g',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ],
+                    secondary: need.quantityKnown
+                        ? Text('${need.grams.round()} g')
+                        : null,
+                  ),
+              ],
+              const SizedBox(height: 24),
+            ],
+          );
+        },
       ),
     );
   }
-
-  _AggregatedResult _aggregate({
-    required HiveCache cache,
-    required String startDateStr,
-    required List<Recipe> recipes,
-    required String lang,
-  }) {
-    final startDate = DateTime.tryParse(startDateStr) ?? DateTime.now();
-    final recipeMap = {for (final r in recipes) r.id: r};
-    final totals = <String, _AggregatedItem>{};
-    int plannedDays = 0;
-
-    for (int i = 0; i < _days; i++) {
-      final day = DateTime(startDate.year, startDate.month, startDate.day + i);
-      final dayKey = DateFormat('yyyy-MM-dd').format(day);
-      final dayLogs = cache.loadDailyLogs(dayKey);
-
-      final recipeEntries = dayLogs
-          .where((e) => e.recipeId != null && e.source == 'plan')
-          .toList();
-      if (recipeEntries.isEmpty) continue;
-      plannedDays++;
-
-      for (final entry in recipeEntries) {
-        final recipe = recipeMap[entry.recipeId];
-        if (recipe == null) continue;
-
-        for (final item in recipe.ingredients.asMap().entries) {
-          final ing = item.value;
-          if (_storeFilter != 'all' &&
-              ing.store != _storeFilter &&
-              ing.store != 'any') {
-            continue;
-          }
-          final name = ing.displayName(lang);
-          final key = '${name.toLowerCase()}_${ing.store}';
-          final grams = entry.gramsForIngredient(item.key, ing.grams);
-
-          if (totals.containsKey(key)) {
-            totals[key] = totals[key]!.addGrams(grams);
-          } else {
-            totals[key] = _AggregatedItem(
-              key: key,
-              name: name,
-              store: ing.store,
-              grams: grams,
-            );
-          }
-        }
-      }
-    }
-
-    final list = totals.values.toList()
-      ..sort((a, b) {
-        final storeCmp = a.store.compareTo(b.store);
-        return storeCmp != 0 ? storeCmp : a.name.compareTo(b.name);
-      });
-
-    return _AggregatedResult(items: list, plannedDaysCount: plannedDays);
-  }
-}
-
-class _AggregatedResult {
-  final List<_AggregatedItem> items;
-  final int plannedDaysCount;
-
-  const _AggregatedResult({
-    required this.items,
-    required this.plannedDaysCount,
-  });
-}
-
-class _AggregatedItem {
-  final String key;
-  final String name;
-  final String store;
-  final double grams;
-
-  const _AggregatedItem({
-    required this.key,
-    required this.name,
-    required this.store,
-    required this.grams,
-  });
-
-  _AggregatedItem addGrams(double extra) =>
-      _AggregatedItem(key: key, name: name, store: store, grams: grams + extra);
 }

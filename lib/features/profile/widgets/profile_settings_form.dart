@@ -5,16 +5,19 @@ import '../../../core/utils/nutrition_references.dart';
 import '../../../core/utils/profile_targets.dart';
 import '../../../data/models/models.dart';
 import 'nutrition_summary.dart';
+import 'weekly_pace_control.dart';
 
 class ProfileSettingsForm extends StatefulWidget {
   final UserProfile initialProfile;
   final Future<void> Function(UserProfile) onSave;
   final String? submitLabel;
+  final bool blank;
   const ProfileSettingsForm({
     super.key,
     required this.initialProfile,
     required this.onSave,
     this.submitLabel,
+    this.blank = false,
   });
   @override
   State<ProfileSettingsForm> createState() => _ProfileSettingsFormState();
@@ -45,16 +48,26 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
   void initState() {
     super.initState();
     final p = widget.initialProfile;
-    _height = TextEditingController(text: '${p.heightCm}');
-    _weight = TextEditingController(text: p.weightKg.toStringAsFixed(1));
-    _target = TextEditingController(text: p.targetWeightKg.toStringAsFixed(1));
-    _age = TextEditingController(text: '${p.age}');
+    _height = TextEditingController(text: widget.blank ? '' : '${p.heightCm}');
+    _weight = TextEditingController(
+      text: widget.blank ? '' : p.weightKg.toStringAsFixed(1),
+    );
+    _target = TextEditingController(
+      text: widget.blank ? '' : p.targetWeightKg?.toStringAsFixed(1) ?? '',
+    );
+    _age = TextEditingController(text: widget.blank ? '' : '${p.age}');
     _bodyFat = TextEditingController(text: p.bodyFatPercent?.toString() ?? '');
     _water = TextEditingController(
       text: p.waterGoalMl == 0 ? '' : '${p.waterGoalMl}',
     );
-    _gender = p.gender == 'female' ? 'female' : 'male';
-    _activity = MacroCalculator.activityMultipliers.containsKey(p.activityLevel)
+    _gender = widget.blank
+        ? ''
+        : p.gender == 'female'
+        ? 'female'
+        : 'male';
+    _activity = widget.blank
+        ? ''
+        : MacroCalculator.activityMultipliers.containsKey(p.activityLevel)
         ? p.activityLevel
         : 'moderate';
     _pace = p.paceKgPerWeek.isFinite
@@ -117,11 +130,22 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
   );
   UserProfile? _read() {
     if (!_form.currentState!.validate()) return null;
+    if (_gender.isEmpty) {
+      setState(
+            () => _error = t(
+          'Choose a calculation profile.',
+          'Válaszd ki a számítási profilt.',
+          'Alege profilul pentru calcul.',
+        ),
+      );
+      return null;
+    }
     final p = widget.initialProfile.copyWith(
       gender: _gender,
       heightCm: _number(_height.text)!.round(),
       weightKg: _number(_weight.text)!,
-      targetWeightKg: _number(_target.text)!,
+      targetWeightKg: _number(_target.text),
+      clearTargetWeight: _target.text.trim().isEmpty,
       age: _number(_age.text)!.round(),
       activityLevel: _activity,
       paceKgPerWeek: _pace,
@@ -210,7 +234,8 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
               label: Text(t('Male', 'Férfi', 'Bărbat')),
             ),
           ],
-          selected: {_gender},
+          selected: _gender.isEmpty ? <String>{} : {_gender},
+          emptySelectionAllowed: _gender.isEmpty,
           onSelectionChanged: _saving
               ? null
               : (s) => setState(() {
@@ -259,9 +284,19 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
         ),
         _numberField(
           _target,
-          t('Target weight (kg)', 'Célsúly (kg)', 'Greutate țintă (kg)'),
+          t(
+            'Target weight (kg, optional)',
+            'Célsúly (kg, opcionális)',
+            'Greutate țintă (kg, opțional)',
+          ),
           30,
           350,
+          optional: true,
+          hint: t(
+            'Leave empty to plan using only a weekly pace. No goal date is calculated.',
+            'Üresen a heti ütem alapján tervezünk, céldátum nélkül.',
+            'Lasă gol pentru planificare doar după ritmul săptămânal, fără dată țintă.',
+          ),
         ),
         _numberField(
           _age,
@@ -283,7 +318,14 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
           ),
         ),
         DropdownButtonFormField<String>(
-          initialValue: _activity,
+          initialValue: _activity.isEmpty ? null : _activity,
+          validator: (value) => value == null
+              ? t(
+            'Choose your activity level.',
+            'Válassz aktivitási szintet.',
+            'Alege nivelul de activitate.',
+          )
+              : null,
           isExpanded: true,
           decoration: InputDecoration(
             labelText: t('Activity', 'Aktivitás', 'Activitate'),
@@ -334,26 +376,13 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
           }),
         ),
         const SizedBox(height: 20),
-        Text(
-          '${t('Weekly pace', 'Heti ütem', 'Ritm săptămânal')}: ${_pace.toStringAsFixed(2)} kg',
-        ),
-        Text(
-          t(
-            'Negative: loss • 0: maintenance • positive: gain',
-            'Negatív: fogyás • 0: szintentartás • pozitív: gyarapodás',
-            'Negativ: slăbire • 0: menținere • pozitiv: creștere',
-          ),
-        ),
-        Slider(
+        WeeklyPaceControl(
+          lang: widget.initialProfile.lang,
           value: _pace,
-          min: -1,
-          max: .5,
-          divisions: 6,
-          label: '${_pace.toStringAsFixed(2)} kg',
           onChanged: _saving
               ? null
-              : (v) => setState(() {
-            _pace = (v * 4).round() / 4;
+              : (value) => setState(() {
+            _pace = value;
             _preview = null;
           }),
         ),

@@ -136,22 +136,27 @@ class Recipe {
   final List<RecipeIngredient> ingredients;
   final List<LocalizedText> steps;
   final List<String> tags;
+  final NutritionValues? customNutrition;
+  final double? yieldGrams;
+  final int servings;
 
   bool get hasIngredientNutrition =>
       ingredients.isNotEmpty &&
           ingredients.every((ingredient) => ingredient.hasDocumentedNutrition);
 
-  NutritionValues get nutrition => hasIngredientNutrition
-      ? ingredients.fold<NutritionValues>(
-    NutritionValues.zero,
-        (sum, ing) => sum + ing.nutritionPer100g!.scaled(ing.grams / 100),
-  )
-      : NutritionValues(
-    baseCalories.toDouble(),
-    baseProtein,
-    baseCarbs,
-    baseFat,
-  );
+  NutritionValues get nutrition =>
+      customNutrition ??
+          (hasIngredientNutrition
+              ? ingredients.fold<NutritionValues>(
+            NutritionValues.zero,
+                (sum, ing) => sum + ing.nutritionPer100g!.scaled(ing.grams / 100),
+          )
+              : NutritionValues(
+            baseCalories.toDouble(),
+            baseProtein,
+            baseCarbs,
+            baseFat,
+          ));
 
   const Recipe({
     required this.id,
@@ -165,6 +170,9 @@ class Recipe {
     required this.ingredients,
     required this.steps,
     this.tags = const [],
+    this.customNutrition,
+    this.yieldGrams,
+    this.servings = 1,
   });
 
   factory Recipe.fromJson(Map<String, dynamic> json) => Recipe(
@@ -190,7 +198,7 @@ class UserProfile {
   final String lang;
   final int heightCm;
   final double weightKg;
-  final double targetWeightKg;
+  final double? targetWeightKg;
   final int age;
   final String gender;
   final String activityLevel;
@@ -211,18 +219,18 @@ class UserProfile {
 
   const UserProfile({
     this.lang = 'hu',
-    this.heightCm = 188,
-    this.weightKg = 112.0,
-    this.targetWeightKg = 95.0,
-    this.age = 28,
+    this.heightCm = 170,
+    this.weightKg = 70.0,
+    this.targetWeightKg,
+    this.age = 30,
     this.gender = 'male',
-    this.activityLevel = 'moderate',
-    this.goal = 'cut',
-    this.paceKgPerWeek = -0.75,
-    this.targetKcal = 2100,
-    this.targetProtein = 165,
-    this.targetCarbs = 200,
-    this.targetFat = 65,
+    this.activityLevel = 'light',
+    this.goal = 'maintain',
+    this.paceKgPerWeek = 0,
+    this.targetKcal = 2000,
+    this.targetProtein = 100,
+    this.targetCarbs = 250,
+    this.targetFat = 67,
     this.mealsPerDay = 4,
     this.postmenopausal = false,
     this.waterGoalMl = 0,
@@ -234,6 +242,7 @@ class UserProfile {
     int? heightCm,
     double? weightKg,
     double? targetWeightKg,
+    bool clearTargetWeight = false,
     int? age,
     String? gender,
     String? activityLevel,
@@ -252,7 +261,9 @@ class UserProfile {
     lang: lang ?? this.lang,
     heightCm: heightCm ?? this.heightCm,
     weightKg: weightKg ?? this.weightKg,
-    targetWeightKg: targetWeightKg ?? this.targetWeightKg,
+    targetWeightKg: clearTargetWeight
+        ? null
+        : targetWeightKg ?? this.targetWeightKg,
     age: age ?? this.age,
     gender: gender ?? this.gender,
     activityLevel: activityLevel ?? this.activityLevel,
@@ -270,18 +281,18 @@ class UserProfile {
 
   factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
     lang: json['lang'] as String? ?? 'hu',
-    heightCm: json['height_cm'] as int? ?? 188,
-    weightKg: (json['weight_kg'] as num?)?.toDouble() ?? 112.0,
-    targetWeightKg: (json['target_weight_kg'] as num?)?.toDouble() ?? 95.0,
-    age: json['age'] as int? ?? 28,
+    heightCm: json['height_cm'] as int? ?? 170,
+    weightKg: (json['weight_kg'] as num?)?.toDouble() ?? 70.0,
+    targetWeightKg: (json['target_weight_kg'] as num?)?.toDouble(),
+    age: json['age'] as int? ?? 30,
     gender: json['gender'] as String? ?? 'male',
-    activityLevel: json['activity_level'] as String? ?? 'moderate',
-    goal: json['goal'] as String? ?? 'cut',
-    paceKgPerWeek: (json['pace_kg_per_week'] as num?)?.toDouble() ?? -0.75,
-    targetKcal: json['target_kcal'] as int? ?? 2100,
-    targetProtein: json['target_protein'] as int? ?? 165,
-    targetCarbs: json['target_carbs'] as int? ?? 200,
-    targetFat: json['target_fat'] as int? ?? 65,
+    activityLevel: json['activity_level'] as String? ?? 'light',
+    goal: json['goal'] as String? ?? 'maintain',
+    paceKgPerWeek: (json['pace_kg_per_week'] as num?)?.toDouble() ?? 0,
+    targetKcal: json['target_kcal'] as int? ?? 2000,
+    targetProtein: json['target_protein'] as int? ?? 100,
+    targetCarbs: json['target_carbs'] as int? ?? 250,
+    targetFat: json['target_fat'] as int? ?? 67,
     mealsPerDay: json['meals_per_day'] as int? ?? 4,
     postmenopausal: json['postmenopausal'] as bool? ?? false,
     waterGoalMl: json['water_goal_ml'] as int? ?? 0,

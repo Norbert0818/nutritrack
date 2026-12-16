@@ -1,6 +1,7 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/models.dart';
+import '../models/custom_recipe.dart';
 
 class CloudFoodPrefs {
   final Set<String> favorites;
@@ -11,9 +12,13 @@ class CloudFoodPrefs {
 
 class SyncService {
   final SupabaseClient _supabase;
-  SyncService(this._supabase);
+  final String? _ownerId;
+  SyncService(this._supabase, {String? ownerId}) : _ownerId = ownerId;
 
-  String? get _userId => _supabase.auth.currentUser?.id;
+  String? get _userId =>
+      _ownerId != null && _supabase.auth.currentUser?.id == _ownerId
+          ? _ownerId
+          : null;
 
   // --- UPLOAD TO CLOUD ---
 
@@ -68,6 +73,14 @@ class SyncService {
         .eq('id', uid)
         .maybeSingle();
     if (data == null) return null;
+    if ([
+      'height_cm',
+      'weight_kg',
+      'age',
+      'gender',
+      'activity_level',
+    ].any((key) => data[key] == null))
+      return null;
     return UserProfile.fromJson(Map<String, dynamic>.from(data));
   }
 
@@ -186,5 +199,29 @@ class SyncService {
     } catch (_) {
       return null;
     }
+  }
+
+  Future<void> syncCustomRecipe(CustomRecipe recipe) async {
+    final uid = _userId;
+    if (uid == null) return;
+    await _supabase.from('custom_recipes').upsert({
+      'id': recipe.id,
+      'user_id': uid,
+      'recipe': recipe.toJson(),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
+  Future<List<CustomRecipe>> fetchCustomRecipes() async {
+    final uid = _userId;
+    if (uid == null) return [];
+    final rows = await _supabase
+        .from('custom_recipes')
+        .select('recipe')
+        .eq('user_id', uid);
+    return [
+      for (final row in rows)
+        CustomRecipe.fromJson(Map<String, dynamic>.from(row['recipe'])),
+    ];
   }
 }

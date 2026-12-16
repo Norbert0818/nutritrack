@@ -6,7 +6,7 @@ import '../../../data/models/models.dart';
 
 class WeightChart extends StatelessWidget {
   final List<WeightLogEntry> entries;
-  final double targetWeightKg;
+  final double? targetWeightKg;
 
   const WeightChart({
     super.key,
@@ -50,7 +50,7 @@ class WeightChart extends StatelessWidget {
 
 class _WeightChartPainter extends CustomPainter {
   final List<WeightLogEntry> entries;
-  final double targetWeightKg;
+  final double? targetWeightKg;
 
   _WeightChartPainter({required this.entries, required this.targetWeightKg});
 
@@ -66,8 +66,12 @@ class _WeightChartPainter extends CustomPainter {
     if (chartW <= 0 || chartH <= 0) return;
 
     final weights = entries.map((e) => e.weightKg).toList();
-    final rawMin = min(weights.reduce(min), targetWeightKg);
-    final rawMax = max(weights.reduce(max), targetWeightKg);
+    final rawMin = targetWeightKg == null
+        ? weights.reduce(min)
+        : min(weights.reduce(min), targetWeightKg!);
+    final rawMax = targetWeightKg == null
+        ? weights.reduce(max)
+        : max(weights.reduce(max), targetWeightKg!);
     final minVal = (rawMin - 1.5).floorToDouble();
     final maxVal = (rawMax + 1.5).ceilToDouble();
     final span = (maxVal - minVal).clamp(1.0, 200.0);
@@ -97,16 +101,18 @@ class _WeightChartPainter extends CustomPainter {
       );
     }
 
-    final targetY = yFor(targetWeightKg);
-    final targetPaint = Paint()
-      ..color = const Color(0xFF38BDF8).withValues(alpha: 0.65)
-      ..strokeWidth = 1.4;
-    for (double x = leftPad; x < leftPad + chartW; x += 8) {
-      canvas.drawLine(
-        Offset(x, targetY),
-        Offset(min(x + 4, leftPad + chartW), targetY),
-        targetPaint,
-      );
+    if (targetWeightKg != null) {
+      final targetY = yFor(targetWeightKg!);
+      final targetPaint = Paint()
+        ..color = const Color(0xFF38BDF8).withValues(alpha: 0.65)
+        ..strokeWidth = 1.4;
+      for (double x = leftPad; x < leftPad + chartW; x += 8) {
+        canvas.drawLine(
+          Offset(x, targetY),
+          Offset(min(x + 4, leftPad + chartW), targetY),
+          targetPaint,
+        );
+      }
     }
 
     if (entries.length > 1) {

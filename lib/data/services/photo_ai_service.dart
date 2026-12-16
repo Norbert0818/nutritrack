@@ -1,191 +1,108 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_image_compress/flutter_image_compress.dart';
-import 'package:hive_flutter/hive_flutter.dart';
-import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../models/meal_analysis.dart';
+import 'auth_service.dart';
+
+class PhotoAiFailure implements Exception {
+  final String code;
+  const PhotoAiFailure(this.code);
+}
+
+typedef MealCompressor = Future<Uint8List?> Function(File image);
+typedef MealInvoker =
+Future<FunctionResponse> Function(
+    Map<String, dynamic> body,
+    Map<String, String> headers,
+    );
 
 class PhotoAiService {
-  final SupabaseClient _supabase;
-  PhotoAiService(this._supabase);
+  final SupabaseClient _client;
+  final AuthService _auth;
+  final MealCompressor? _compressor;
+  final MealInvoker? _invoke;
+  PhotoAiService(
+      this._client, {
+        AuthService? auth,
+        MealCompressor? compressor,
+        MealInvoker? invoke,
+      }) : _auth = auth ?? AuthService(_client),
+        _compressor = compressor,
+        _invoke = invoke;
 
-  // Optional: you can also paste your AI Studio key here, or enter it inside the Photo AI screen
-  static const String defaultGeminiApiKey = '';
-
-  String get _effectiveApiKey {
-    final stored =
-        (Hive.box('nutritrack_cache').get('gemini_api_key') as String?)
-            ?.trim() ??
-            '';
-    return stored.isNotEmpty ? stored : defaultGeminiApiKey;
-  }
-
-  Future analyzeMeal({
+  Future<MealAnalysis> analyzeMeal({
     required File imageFile,
-    required String plateSize, // 'small', 'medium', 'large'
-    required String lang, // 'hu', 'en', 'ro'
+    required String plateSize,
+    required String lang,
     String userHint = '',
   }) async {
-    final compressed = await FlutterImageCompress.compressWithFile(
-      imageFile.absolute.path,
-      minWidth: 800,
-      minHeight: 800,
-      quality: 75,
-      format: CompressFormat.jpeg,
-    );
-
-    if (compressed == null) {
-      throw Exception('Image compression failed');
+    final owner = _auth.currentAccount?.id;
+    if (owner == null) throw const PhotoAiFailure('login_required');
+    if (!['small', 'medium', 'large'].contains(plateSize) ||
+        !['hu', 'ro', 'en'].contains(lang) ||
+        userHint.length > 1000) {
+      throw const PhotoAiFailure('invalid_request');
     }
-
-    final base64Image = base64Encode(compressed);
-    final apiKey = _effectiveApiKey;
-
-    // 1. Try Supabase Edge Function first if user is signed in
-    if (_supabase.auth.currentUser != null) {
-      try {
-        final response = await _supabase.functions.invoke(
-          'analyze-food',
-          body: {
-            'imageBase64': base64Image,
-            'mimeType': 'image/jpeg',
-            'plateSize': plateSize,
-            'userHint': userHint,
-            'lang': lang,
-          },
-        );
-        if (response.status == 200 && response.data != null) {
-          return Map<String, dynamic>.from(response.data as Map);
-        }
-      } catch (_) {
-        // Fall through to direct Gemini API if key is available
-        if (apiKey.isEmpty) rethrow;
-      }
-    }
-
-    // 2. Direct Gemini 3.5 Flash-Lite call (works in Guest mode or before Edge Function deploy)
-    if (apiKey.isEmpty) {
-      throw Exception(
-        'Sign in (with deployed Edge Function) OR tap the Key icon in the top-right to add a Gemini API key.',
+    final compressed =
+    await (_compressor?.call(imageFile) ??
+        FlutterImageCompress.compressWithFile(
+          imageFile.absolute.path,
+          minWidth: 1280,
+          minHeight: 1280,
+          quality: 78,
+          format: CompressFormat.jpeg,
+        ));
+    if (compressed == null || compressed.isEmpty || compressed.length > 3000000)
+      throw const PhotoAiFailure('invalid_image');
+    if (_auth.currentAccount?.id != owner)
+      throw const PhotoAiFailure('session_changed');
+    final token = _auth.accessToken;
+    if (token == null || token.isEmpty)
+      throw const PhotoAiFailure('login_required');
+    final body = {
+      'imageBase64': base64Encode(compressed),
+      'mimeType': 'image/jpeg',
+      'plateSize': plateSize,
+      'userHint': userHint.trim(),
+      'lang': lang,
+    };
+    try {
+      final headers = {'Authorization': 'Bearer $token'};
+      final response =
+      await (_invoke?.call(body, headers) ??
+          _client.functions.invoke(
+            'analyze-food',
+            body: body,
+            headers: headers,
+          ))
+          .timeout(const Duration(seconds: 60));
+      if (_auth.currentAccount?.id != owner)
+        throw const PhotoAiFailure('session_changed');
+      if (response.status != 200 || response.data is! Map)
+        throw PhotoAiFailure(_errorCode(response.status, response.data));
+      return MealAnalysis.fromJson(
+        Map<String, dynamic>.from(response.data as Map),
       );
+    } on PhotoAiFailure {
+      rethrow;
+    } on FunctionException catch (error) {
+      throw PhotoAiFailure(_errorCode(error.status, error.details));
+    } on FormatException {
+      throw const PhotoAiFailure('invalid_result');
+    } catch (_) {
+      throw const PhotoAiFailure('connection_failed');
     }
-
-    return _callGeminiDirect(
-      apiKey: apiKey,
-      base64Image: base64Image,
-      plateSize: plateSize,
-      userHint: userHint,
-      lang: lang,
-    );
   }
 
-  Future _callGeminiDirect({
-    required String apiKey,
-    required String base64Image,
-    required String plateSize,
-    required String userHint,
-    required String lang,
-  }) async {
-    final langName = lang == 'ro'
-        ? 'Romanian'
-        : (lang == 'en' ? 'English' : 'Hungarian');
-
-    final prompt =
-    '''
-Analyze this meal photo and estimate calories and macronutrients accurately.
-Respond in $langName.
-Context:
-- Plate/portion size: $plateSize
-- User note: ${userHint.isEmpty ? 'None' : userHint}
-
-Rules:
-- Break down every visible component with realistic cooked/served gram estimates.
-- Account for likely cooking oil/sauce if visible or typical.
-- Keep item names concise.
-''';
-
-    final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=$apiKey',
-    );
-
-    final resp = await http.post(
-      uri,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({
-        'contents': [
-          {
-            'parts': [
-              {'text': prompt},
-              {
-                'inlineData': {'mimeType': 'image/jpeg', 'data': base64Image},
-              },
-            ],
-          },
-        ],
-        'generationConfig': {
-          'temperature': 0.2,
-          'responseMimeType': 'application/json',
-          'responseSchema': {
-            'type': 'OBJECT',
-            'properties': {
-              'meal_title': {'type': 'STRING'},
-              'confidence': {
-                'type': 'STRING',
-                'enum': ['high', 'medium', 'low'],
-              },
-              'total_calories': {'type': 'INTEGER'},
-              'total_protein': {'type': 'NUMBER'},
-              'total_carbs': {'type': 'NUMBER'},
-              'total_fat': {'type': 'NUMBER'},
-              'items': {
-                'type': 'ARRAY',
-                'items': {
-                  'type': 'OBJECT',
-                  'properties': {
-                    'name': {'type': 'STRING'},
-                    'grams': {'type': 'INTEGER'},
-                    'calories': {'type': 'INTEGER'},
-                    'protein': {'type': 'NUMBER'},
-                    'carbs': {'type': 'NUMBER'},
-                    'fat': {'type': 'NUMBER'},
-                  },
-                  'required': [
-                    'name',
-                    'grams',
-                    'calories',
-                    'protein',
-                    'carbs',
-                    'fat',
-                  ],
-                },
-              },
-            },
-            'required': [
-              'meal_title',
-              'confidence',
-              'total_calories',
-              'total_protein',
-              'total_carbs',
-              'total_fat',
-              'items',
-            ],
-          },
-        },
-      }),
-    );
-
-    if (resp.statusCode != 200) {
-      throw Exception('Gemini API error (${resp.statusCode}): ${resp.body}');
-    }
-
-    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
-    final rawText =
-    decoded['candidates']?[0]?['content']?['parts']?[0]?['text'] as String?;
-    if (rawText == null || rawText.isEmpty) {
-      throw Exception('Empty response from Gemini');
-    }
-
-    return Map<String, dynamic>.from(jsonDecode(rawText) as Map);
+  String _errorCode(int status, dynamic data) {
+    if (status == 401 || status == 403) return 'login_required';
+    if (status == 429) return 'rate_limit';
+    if (data is Map &&
+        ['not_configured', 'no_food', 'invalid_image'].contains(data['error']))
+      return data['error'] as String;
+    return status == 404 ? 'not_configured' : 'analysis_failed';
   }
 }

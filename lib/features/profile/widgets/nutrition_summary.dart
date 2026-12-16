@@ -119,6 +119,14 @@ class NutritionSummary extends StatelessWidget {
               )
                   : '${delta > 0 ? t('Daily deficit', 'Napi deficit', 'Deficit zilnic') : t('Daily surplus', 'Napi többlet', 'Surplus zilnic')}: ${delta.abs().round()} kcal',
             ),
+            if (!compact && profile.targetWeightKg == null)
+              Text(
+                t(
+                  'No target weight set; no goal date is estimated.',
+                  'Nincs megadott célsúly; céldátumot nem becslünk.',
+                  'Nu este setată o greutate țintă; nu se estimează o dată țintă.',
+                ),
+              ),
             if (profile.paceKgPerWeek != 0) ...[
               Text(
                 '${t('Requested pace', 'Kért ütem', 'Ritm cerut')}: ${profile.paceKgPerWeek.toStringAsFixed(2)} kg / ${t('week', 'hét', 'săptămână')}',

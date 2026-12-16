@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/l10n/app_strings.dart';
+import '../auth/account_panel.dart';
 import 'widgets/profile_settings_form.dart';
 import 'widgets/nutrition_summary.dart';
 import '../../data/local/app_providers.dart';
@@ -18,17 +18,6 @@ class ProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ProfileScreenState extends ConsumerState<ProfileScreen> {
-  final _emailCtrl = TextEditingController();
-  final _passwordCtrl = TextEditingController();
-  bool _syncing = false;
-
-  @override
-  void dispose() {
-    _emailCtrl.dispose();
-    _passwordCtrl.dispose();
-    super.dispose();
-  }
-
   String _tr(String lang, String en, String hu, String ro) => lang == 'hu'
       ? hu
       : lang == 'ro'
@@ -40,7 +29,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final profile = ref.watch(profileProvider);
     final weightLogs = ref.watch(weightLogsProvider);
     final lang = profile.lang;
-    final user = Supabase.instance.client.auth.currentUser;
     return Scaffold(
       appBar: AppBar(title: Text(AppStrings.t(lang, 'profile_goals'))),
       body: ListView(
@@ -63,7 +51,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 '${profile.gender == 'female' ? _tr(lang, 'Female', 'Nő', 'Femeie') : _tr(lang, 'Male', 'Férfi', 'Bărbat')} • ${profile.age} • ${profile.heightCm} cm',
               ),
               subtitle: Text(
-                '${profile.weightKg.toStringAsFixed(1)} kg → ${profile.targetWeightKg.toStringAsFixed(1)} kg\n'
+                '${profile.weightKg.toStringAsFixed(1)} kg${profile.targetWeightKg == null ? '' : ' → ${profile.targetWeightKg!.toStringAsFixed(1)} kg'}\n'
                     '${profile.mealsPerDay} ${_tr(lang, 'meals per day', 'étkezés naponta', 'mese pe zi')}',
               ),
               isThreeLine: true,
@@ -125,90 +113,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          // Cloud Account Card
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: user != null
-                  ? Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          user.email ?? 'Signed in',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      OutlinedButton(
-                        onPressed: () async {
-                          await Supabase.instance.client.auth.signOut();
-                          if (mounted) setState(() {});
-                        },
-                        child: Text(AppStrings.t(lang, 'sign_out')),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton.icon(
-                    onPressed: _syncing ? null : _pullFromCloud,
-                    icon: const Icon(Icons.cloud_download_outlined),
-                    label: Text(
-                      _syncing ? 'Syncing...' : 'Sync from Cloud',
-                    ),
-                  ),
-                ],
-              )
-                  : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    AppStrings.t(lang, 'guest_mode'),
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _emailCtrl,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(labelText: 'Email'),
-                  ),
-                  TextField(
-                    controller: _passwordCtrl,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Password',
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: _syncing
-                              ? null
-                              : () => _auth(signUp: false),
-                          child: Text(AppStrings.t(lang, 'sign_in')),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _syncing
-                              ? null
-                              : () => _auth(signUp: true),
-                          child: Text(AppStrings.t(lang, 'sign_up')),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
+          const AccountPanel(),
         ],
       ),
     );
@@ -248,15 +153,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               await ref
                   .read(weightLogsProvider.notifier)
                   .logWeight(dateKey, val);
+              if (!mounted) return;
               await ref
                   .read(profileProvider.notifier)
                   .update(
                 profile.copyWith(
                   weightKg: val,
                   paceKgPerWeek:
-                  (profile.targetWeightKg - val) *
-                      profile.paceKgPerWeek <=
-                      0
+                  profile.targetWeightKg != null &&
+                      (profile.targetWeightKg! - val) *
+                          profile.paceKgPerWeek <=
+                          0
                       ? 0
                       : profile.paceKgPerWeek,
                 ),
@@ -316,90 +223,5 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         ),
       ),
     );
-  }
-
-  Future<void> _auth({required bool signUp}) async {
-    setState(() => _syncing = true);
-    try {
-      if (signUp) {
-        await Supabase.instance.client.auth.signUp(
-          email: _emailCtrl.text.trim(),
-          password: _passwordCtrl.text.trim(),
-        );
-        await _pushLocalToCloud();
-      } else {
-        await Supabase.instance.client.auth.signInWithPassword(
-          email: _emailCtrl.text.trim(),
-          password: _passwordCtrl.text.trim(),
-        );
-        await _pullFromCloud();
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Auth error: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _syncing = false);
-    }
-  }
-
-  Future<void> _pushLocalToCloud() async {
-    final sync = ref.read(syncServiceProvider);
-    final profile = ref.read(profileProvider);
-    final prefs = ref.read(foodPrefsProvider);
-    final logs = ref.read(dailyLogsProvider);
-    final weights = ref.read(weightLogsProvider);
-    final customFoods = ref.read(customFoodsProvider);
-
-    await sync.syncProfile(profile);
-    await sync.syncFoodPrefs(prefs.favorites, prefs.excluded);
-    for (final entry in logs) {
-      await sync.upsertDailyLog(entry);
-    }
-    for (final w in weights) {
-      await sync.upsertWeightLog(w);
-    }
-    for (final cf in customFoods) {
-      await sync.upsertCustomFood(cf);
-    }
-  }
-
-  Future<void> _pullFromCloud() async {
-    setState(() => _syncing = true);
-    try {
-      final sync = ref.read(syncServiceProvider);
-      final cache = ref.read(hiveCacheProvider);
-
-      final cloudProfile = await sync.fetchProfile();
-      if (cloudProfile != null) {
-        await ref.read(profileProvider.notifier).update(cloudProfile);
-      }
-      final cloudPrefs = await sync.fetchFoodPrefs();
-      if (cloudPrefs != null) {
-        await cache.saveFavoriteIds(cloudPrefs.favorites);
-        await cache.saveExcludedIds(cloudPrefs.excluded);
-        ref.invalidate(foodPrefsProvider);
-      }
-      final dateKey = ref.read(selectedDateProvider);
-      final cloudLogs = await sync.fetchDailyLogs(dateKey);
-      if (cloudLogs.isNotEmpty) {
-        await cache.saveDailyLogs(dateKey, cloudLogs);
-        ref.invalidate(dailyLogsProvider);
-      }
-      final cloudWeights = await sync.fetchWeightLogs();
-      if (cloudWeights.isNotEmpty) {
-        await cache.saveWeightLogs(cloudWeights);
-        ref.invalidate(weightLogsProvider);
-      }
-      final cloudCustom = await sync.fetchCustomFoods();
-      if (cloudCustom.isNotEmpty) {
-        await cache.saveCustomFoods(cloudCustom);
-        ref.invalidate(customFoodsProvider);
-      }
-    } finally {
-      if (mounted) setState(() => _syncing = false);
-    }
   }
 }

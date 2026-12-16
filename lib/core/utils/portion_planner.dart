@@ -96,12 +96,17 @@ class PortionPlanner {
     }
     final scale = _precise(
       (target.kcal / base.kcal)
-          .clamp(minRecipeScale, maxRecipeScale)
+          .clamp(
+        minRecipeScale /
+            (recipe.customNutrition == null ? 1 : recipe.servings),
+        maxRecipeScale /
+            (recipe.customNutrition == null ? 1 : recipe.servings),
+      )
           .toDouble(),
     );
     // Legacy datasets contain only whole-recipe nutrition. Preserve that
     // evidence; never infer ingredient nutrient values from names or AI.
-    if (!recipe.hasIngredientNutrition) {
+    if (!recipe.hasIngredientNutrition || recipe.customNutrition != null) {
       return RecipePortion(recipe, scale, null, base.scaled(scale));
     }
     final groups = recipe.ingredients.map((ing) => ing.portionGroup).toSet();
@@ -208,6 +213,8 @@ class MealPlanner {
     required List<DailyLogEntry> retained,
     required Set<String> recentRecipeIds,
     required math.Random random,
+    double Function(RecipePortion, List<PlannedMeal>)? offerPreference,
+    bool Function(Recipe)? hasOffer,
   }) {
     final target = NutritionValues(
       profile.targetKcal.toDouble(),
@@ -282,11 +289,34 @@ class MealPlanner {
         final slotTarget = remaining.scaled(slot.share / totalShare);
         RecipePortion? chosen;
         var chosenScore = double.infinity;
-        for (final recipe in pool.take(16)) {
-          final portion = PortionPlanner.fit(recipe, slotTarget);
-          final candidateScore =
-              PortionPlanner.score(portion.nutrition, slotTarget) -
-                  (favorites.contains(recipe.id) ? .035 : 0);
+        final candidates =
+        <String, Recipe>{
+          for (final recipe in pool.take(16)) recipe.id: recipe,
+          if (hasOffer != null)
+            for (final recipe in pool.where(hasOffer).take(16))
+              recipe.id: recipe,
+        }.values
+            .map((recipe) => PortionPlanner.fit(recipe, slotTarget))
+            .toList();
+        final nutritionBest = candidates
+            .map(
+              (portion) => PortionPlanner.score(portion.nutrition, slotTarget),
+        )
+            .reduce(math.min);
+        for (final portion in candidates) {
+          final recipe = portion.recipe;
+          final nutritionScore = PortionPlanner.score(
+            portion.nutrition,
+            slotTarget,
+          );
+          // Price choices must remain close to the best available nutrition fit.
+          if (offerPreference != null && nutritionScore > nutritionBest + .025)
+            continue;
+          final candidateScore = offerPreference == null
+              ? nutritionScore - (favorites.contains(recipe.id) ? .035 : 0)
+              : offerPreference(portion, day) +
+              nutritionScore * .01 -
+              (favorites.contains(recipe.id) ? .002 : 0);
           if (candidateScore < chosenScore) {
             chosen = portion;
             chosenScore = candidateScore;
