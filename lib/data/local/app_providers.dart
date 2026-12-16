@@ -267,11 +267,28 @@ class DailyLogsNotifier extends StateNotifier<List<DailyLogEntry>> {
   }
 
   Future<void> addEntry(DailyLogEntry entry) async {
+    // A photo review can outlive the selected diary day. Keep its explicit date.
+    if (entry.logDate != _dateKey) {
+      await _cache.saveDailyLogs(entry.logDate, [
+        ..._cache.loadDailyLogs(entry.logDate),
+        entry,
+      ]);
+      _queueSync(_sync.upsertDailyLog(entry));
+      return;
+    }
     state = [...state, entry];
     await _saveAndSync(entry);
   }
 
   Future<void> replaceEntry(String oldId, DailyLogEntry replacement) async {
+    if (replacement.logDate != _dateKey) {
+      await _cache.saveDailyLogs(replacement.logDate, [
+        for (final item in _cache.loadDailyLogs(replacement.logDate))
+          if (item.id == oldId) replacement else item,
+      ]);
+      _queueSync(_sync.upsertDailyLog(replacement));
+      return;
+    }
     state = [
       for (final item in state)
         if (item.id == oldId) replacement else item,
@@ -503,6 +520,8 @@ class CustomFoodsNotifier extends StateNotifier<List<CustomFoodItem>> {
       : super(_cache.loadCustomFoods());
 
   Future<void> saveFood(CustomFoodItem item) async {
+    item.validate();
+    final previous = state;
     final updated = [
       item,
       ...state.where(
@@ -512,13 +531,33 @@ class CustomFoodsNotifier extends StateNotifier<List<CustomFoodItem>> {
       ),
     ];
     state = updated;
-    await _cache.saveCustomFoods(state);
+    try {
+      await _cache.saveCustomFoods(updated);
+    } catch (_) {
+      if (mounted && identical(state, updated)) state = previous;
+      rethrow;
+    }
+    for (final duplicate in previous.where(
+          (food) =>
+      food.id != item.id &&
+          item.barcode != null &&
+          food.barcode == item.barcode,
+    )) {
+      _queueSync(_sync.deleteCustomFood(duplicate.id));
+    }
     _queueSync(_sync.upsertCustomFood(item));
   }
 
   Future<void> deleteFood(String id) async {
-    state = state.where((e) => e.id != id).toList();
-    await _cache.saveCustomFoods(state);
+    final previous = state;
+    final updated = state.where((e) => e.id != id).toList();
+    state = updated;
+    try {
+      await _cache.saveCustomFoods(updated);
+    } catch (_) {
+      if (mounted && identical(state, updated)) state = previous;
+      rethrow;
+    }
     _queueSync(_sync.deleteCustomFood(id));
   }
 }

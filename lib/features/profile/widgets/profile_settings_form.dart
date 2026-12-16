@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/utils/macro_calc.dart';
-import '../../../core/utils/nutrition_references.dart';
 import '../../../core/utils/profile_targets.dart';
 import '../../../data/models/models.dart';
 import 'nutrition_summary.dart';
@@ -34,7 +33,6 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
   late String _gender, _activity;
   late double _pace;
   late int _meals;
-  late bool _postmenopausal;
   bool _saving = false;
   String? _error;
   UserProfile? _preview;
@@ -74,7 +72,6 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
         ? p.paceKgPerWeek.clamp(-1, .5).toDouble()
         : 0;
     _meals = [3, 4, 5].contains(p.mealsPerDay) ? p.mealsPerDay : 4;
-    _postmenopausal = p.postmenopausal;
   }
 
   @override
@@ -95,37 +92,49 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
         bool integer = false,
         bool optional = false,
         String? hint,
+        required String fieldKey,
       }) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: TextFormField(
-      controller: controller,
-      enabled: !_saving,
-      keyboardType: TextInputType.numberWithOptions(decimal: !integer),
-      decoration: InputDecoration(
-        labelText: label,
-        helperText: hint,
-        helperMaxLines: 3,
-      ),
-      onChanged: (_) => setState(() {
-        _preview = null;
-        _error = null;
-      }),
-      validator: (text) {
-        if (optional && (text?.trim().isEmpty ?? true)) return null;
-        final value = _number(text);
-        if (value == null ||
-            !value.isFinite ||
-            value < low ||
-            value > high ||
-            (integer && value != value.roundToDouble())) {
-          return t(
-            'Enter a value between $low and $high.',
-            'Adj meg egy értéket $low és $high között.',
-            'Introdu o valoare între $low și $high.',
-          );
-        }
-        return null;
-      },
+    padding: const EdgeInsets.only(bottom: 20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 10),
+        Semantics(
+          label: label,
+          child: TextFormField(
+            key: Key('profile-$fieldKey'),
+            controller: controller,
+            enabled: !_saving,
+            keyboardType: TextInputType.numberWithOptions(decimal: !integer),
+            decoration: InputDecoration(
+              helperText: hint,
+              helperMaxLines: 8,
+              errorMaxLines: 4,
+            ),
+            onChanged: (_) => setState(() {
+              _preview = null;
+              _error = null;
+            }),
+            validator: (text) {
+              if (optional && (text?.trim().isEmpty ?? true)) return null;
+              final value = _number(text);
+              if (value == null ||
+                  !value.isFinite ||
+                  value < low ||
+                  value > high ||
+                  (integer && value != value.roundToDouble())) {
+                return t(
+                  'Enter a value between $low and $high.',
+                  'Adj meg egy értéket $low és $high között.',
+                  'Introdu o valoare între $low și $high.',
+                );
+              }
+              return null;
+            },
+          ),
+        ),
+      ],
     ),
   );
   UserProfile? _read() {
@@ -150,7 +159,6 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
       activityLevel: _activity,
       paceKgPerWeek: _pace,
       mealsPerDay: _meals,
-      postmenopausal: _postmenopausal,
       waterGoalMl: _number(_water.text)?.round() ?? 0,
       bodyFatPercent: _number(_bodyFat.text),
       clearBodyFat: _bodyFat.text.trim().isEmpty,
@@ -223,54 +231,41 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
-        SegmentedButton<String>(
-          segments: [
-            ButtonSegment(
-              value: 'female',
+        Wrap(
+          key: const Key('profile-gender-choice'),
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            ChoiceChip(
               label: Text(t('Female', 'Nő', 'Femeie')),
+              selected: _gender == 'female',
+              onSelected: _saving
+                  ? null
+                  : (_) => setState(() {
+                _gender = 'female';
+                _preview = null;
+              }),
             ),
-            ButtonSegment(
-              value: 'male',
+            ChoiceChip(
               label: Text(t('Male', 'Férfi', 'Bărbat')),
+              selected: _gender == 'male',
+              onSelected: _saving
+                  ? null
+                  : (_) => setState(() {
+                _gender = 'male';
+                _preview = null;
+              }),
             ),
           ],
-          selected: _gender.isEmpty ? <String>{} : {_gender},
-          emptySelectionAllowed: _gender.isEmpty,
-          onSelectionChanged: _saving
-              ? null
-              : (s) => setState(() {
-            _gender = s.first;
-            _preview = null;
-          }),
         ),
-        if (_gender == 'female')
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              t('After menopause', 'Menopauza után', 'După menopauză'),
-            ),
-            subtitle: Text(
-              t(
-                'Changes the iron reference.',
-                'A vas referenciaértékét módosítja.',
-                'Modifică referința pentru fier.',
-              ),
-            ),
-            value: _postmenopausal,
-            onChanged: _saving
-                ? null
-                : (v) => setState(() {
-              _postmenopausal = v;
-              _preview = null;
-            }),
-          ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 28),
         _numberField(
           _height,
           t('Height (cm)', 'Magasság (cm)', 'Înălțime (cm)'),
           120,
           230,
           integer: true,
+          fieldKey: 'height',
         ),
         _numberField(
           _weight,
@@ -281,6 +276,7 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
           ),
           30,
           350,
+          fieldKey: 'weight',
         ),
         _numberField(
           _target,
@@ -292,6 +288,7 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
           30,
           350,
           optional: true,
+          fieldKey: 'target',
           hint: t(
             'Leave empty to plan using only a weekly pace. No goal date is calculated.',
             'Üresen a heti ütem alapján tervezünk, céldátum nélkül.',
@@ -304,6 +301,7 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
           18,
           100,
           integer: true,
+          fieldKey: 'age',
         ),
         _numberField(
           _bodyFat,
@@ -311,6 +309,7 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
           MacroCalculator.minBodyFatPercent,
           MacroCalculator.maxBodyFatPercent,
           optional: true,
+          fieldKey: 'body-fat',
           hint: t(
             'Optional. Leave empty if unknown. Provided: Katch–McArdle; empty: Mifflin–St Jeor.',
             'Nem kötelező. Ha nem tudod, hagyd üresen. Kitöltve: Katch–McArdle; üresen: Mifflin–St Jeor.',
@@ -327,6 +326,7 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
           )
               : null,
           isExpanded: true,
+          itemHeight: null,
           decoration: InputDecoration(
             labelText: t('Activity', 'Aktivitás', 'Activitate'),
           ),
@@ -414,10 +414,11 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
           6000,
           integer: true,
           optional: true,
+          fieldKey: 'water',
           hint: t(
-            'Leave empty for an editable app estimate: ${NutritionReferences.initialDrinkGoalMl(_gender)} ml. Total water also includes food.',
-            'Üresen az app állítható becslése: ${NutritionReferences.initialDrinkGoalMl(_gender)} ml. Az összes vízbe az étel is beleszámít.',
-            'Gol: estimarea editabilă a aplicației, ${NutritionReferences.initialDrinkGoalMl(_gender)} ml. Apa totală include și alimentele.',
+            'Leave empty for an editable app estimate: ${ProfileTargets.defaultDrinkGoalMl(_gender)} ml. Total water also includes food.',
+            'Üresen az app állítható becslése: ${ProfileTargets.defaultDrinkGoalMl(_gender)} ml. Az összes vízbe az étel is beleszámít.',
+            'Gol: estimarea editabilă a aplicației, ${ProfileTargets.defaultDrinkGoalMl(_gender)} ml. Apa totală include și alimentele.',
           ),
         ),
         if (_error != null)

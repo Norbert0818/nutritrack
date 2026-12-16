@@ -10,7 +10,8 @@ import '../../core/l10n/account_strings.dart';
 import 'custom_recipes_screen.dart';
 
 class RecipesScreen extends ConsumerStatefulWidget {
-  const RecipesScreen({super.key});
+  final bool embedded;
+  const RecipesScreen({super.key, this.embedded = false});
 
   @override
   ConsumerState<RecipesScreen> createState() => _RecipesScreenState();
@@ -30,7 +31,9 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
     final lang = profile.lang;
 
     return Scaffold(
-      appBar: AppBar(
+      appBar: widget.embedded
+          ? null
+          : AppBar(
         title: Text(AppStrings.t(lang, 'tab_recipes')),
         actions: [
           IconButton(
@@ -56,7 +59,9 @@ class _RecipesScreenState extends ConsumerState<RecipesScreen> {
             ),
             icon: const Icon(Icons.add),
             onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const CustomRecipeForm()),
+              MaterialPageRoute<void>(
+                builder: (_) => const CustomRecipeForm(),
+              ),
             ),
           ),
         ],

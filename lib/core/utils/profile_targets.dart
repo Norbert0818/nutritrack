@@ -1,6 +1,5 @@
 import '../../data/models/models.dart';
 import 'macro_calc.dart';
-import 'nutrition_references.dart';
 
 class ProfileTargets {
   static MacroTargets calculate(UserProfile p) => MacroCalculator.calculate(
@@ -36,7 +35,10 @@ class ProfileTargets {
     }
   }
 
-  static int drinkGoalMl(UserProfile p) => p.waterGoalMl > 0
-      ? p.waterGoalMl
-      : NutritionReferences.initialDrinkGoalMl(p.gender);
+  static int drinkGoalMl(UserProfile p) =>
+      p.waterGoalMl > 0 ? p.waterGoalMl : defaultDrinkGoalMl(p.gender);
+
+  // Editable app starting value, separate from the food calculation.
+  static int defaultDrinkGoalMl(String gender) =>
+      gender == 'female' ? 1600 : 2000;
 }

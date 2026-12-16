@@ -4,12 +4,14 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/l10n/app_strings.dart';
+import 'core/l10n/food_strings.dart';
+import 'core/ui/app_theme.dart';
 import 'core/config/app_config.dart';
 import 'data/local/auth_providers.dart';
 import 'data/local/app_providers.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/photo_ai/photo_ai_screen.dart';
-import 'features/planner/recipes_screen.dart';
+import 'features/planner/kitchen_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/shopping/shopping_screen.dart';
 import 'features/tracker/today_screen.dart';
@@ -56,13 +58,7 @@ class NutriTrackApp extends ConsumerWidget {
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.dark,
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF22C55E),
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
+      darkTheme: NutriTheme.dark,
       home: const _AppGate(),
     );
   }
@@ -96,12 +92,36 @@ class MainShell extends ConsumerStatefulWidget {
   ConsumerState<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends ConsumerState<MainShell> {
+class _MainShellState extends ConsumerState<MainShell>
+    with SingleTickerProviderStateMixin {
   int _index = 0;
+  late final AnimationController _pageMotion;
+  late final Animation<double> _fade;
+  late final Animation<Offset> _slide;
+  @override
+  void initState() {
+    super.initState();
+    _pageMotion = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+      value: 1,
+    );
+    _fade = CurvedAnimation(parent: _pageMotion, curve: Curves.easeOutCubic);
+    _slide = Tween(
+      begin: const Offset(0, .018),
+      end: Offset.zero,
+    ).animate(_fade);
+  }
+
+  @override
+  void dispose() {
+    _pageMotion.dispose();
+    super.dispose();
+  }
 
   static const _screens = [
     TodayScreen(),
-    RecipesScreen(),
+    KitchenScreen(),
     ShoppingScreen(),
     PhotoAiScreen(),
     ProfileScreen(),
@@ -112,29 +132,54 @@ class _MainShellState extends ConsumerState<MainShell> {
     final lang = ref.watch(profileProvider).lang;
 
     return Scaffold(
-      body: IndexedStack(index: _index, children: _screens),
+      body: FadeTransition(
+        opacity: _fade,
+        child: SlideTransition(
+          position: _slide,
+          child: IndexedStack(
+            index: _index,
+            children: [
+              for (var i = 0; i < _screens.length; i++)
+                TickerMode(enabled: i == _index, child: _screens[i]),
+            ],
+          ),
+        ),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: (i) {
+          if (i == _index) return;
+          setState(() => _index = i);
+          if (MediaQuery.disableAnimationsOf(context)) {
+            _pageMotion.value = 1;
+          } else {
+            _pageMotion.forward(from: 0);
+          }
+        },
         destinations: [
           NavigationDestination(
-            icon: const Icon(Icons.today),
-            label: AppStrings.t(lang, 'tab_today'),
+            icon: const Icon(Icons.space_dashboard_outlined),
+            selectedIcon: const Icon(Icons.space_dashboard_rounded),
+            label: FoodStrings.t(lang, 'diary'),
           ),
           NavigationDestination(
-            icon: const Icon(Icons.restaurant_menu),
-            label: AppStrings.t(lang, 'tab_recipes'),
+            icon: const Icon(Icons.auto_stories_outlined),
+            selectedIcon: const Icon(Icons.auto_stories_rounded),
+            label: FoodStrings.t(lang, 'kitchen'),
           ),
           NavigationDestination(
-            icon: const Icon(Icons.shopping_cart),
+            icon: const Icon(Icons.shopping_bag_outlined),
+            selectedIcon: const Icon(Icons.shopping_bag_rounded),
             label: AppStrings.t(lang, 'tab_shopping'),
           ),
           NavigationDestination(
-            icon: const Icon(Icons.camera_alt),
+            icon: const Icon(Icons.camera_alt_outlined),
+            selectedIcon: const Icon(Icons.camera_alt_rounded),
             label: AppStrings.t(lang, 'tab_photo_ai'),
           ),
           NavigationDestination(
-            icon: const Icon(Icons.person),
+            icon: const Icon(Icons.person_outline_rounded),
+            selectedIcon: const Icon(Icons.person_rounded),
             label: AppStrings.t(lang, 'tab_profile'),
           ),
         ],

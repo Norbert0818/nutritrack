@@ -1,3 +1,4 @@
+import '../../core/ui/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -96,7 +97,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 const Icon(
                   Icons.restaurant_menu,
                   size: 56,
-                  color: Color(0xFF22C55E),
+                  color: NutriColors.primary,
                 ),
                 const SizedBox(height: 24),
                 Text(

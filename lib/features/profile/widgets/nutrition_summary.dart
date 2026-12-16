@@ -1,9 +1,9 @@
+import '../../../core/ui/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import '../../../data/models/models.dart';
 import '../../../core/utils/macro_calc.dart';
 import '../../../core/utils/profile_targets.dart';
-import '../../../core/utils/nutrition_references.dart';
 
 class NutritionSummary extends StatelessWidget {
   final UserProfile profile;
@@ -78,7 +78,7 @@ class NutritionSummary extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 26,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF22C55E),
+                  color: NutriColors.primary,
                 ),
               ),
               const SizedBox(height: 8),
@@ -198,67 +198,6 @@ class NutritionSummary extends StatelessWidget {
                           ),
                         ],
                       ),
-                    ),
-                ],
-              ),
-              const Divider(height: 24),
-              Text(
-                t(
-                  'Population references',
-                  'Népességi referenciaértékek',
-                  'Valori de referință pentru populație',
-                ),
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-              Text(
-                '${t('Fibre', 'Rost', 'Fibre')}: ${NutritionReferences.fiberGrams} g / ${t('day', 'nap', 'zi')}',
-              ),
-              Text(
-                '${t('Iron', 'Vas', 'Fier')}: ${NutritionReferences.ironMg(profile.gender, postmenopausal: profile.postmenopausal)} mg / ${t('day', 'nap', 'zi')}',
-              ),
-              Text(
-                '${t('Total water (food + drinks)', 'Összes víz (étel + ital)', 'Apă totală (alimente + băuturi)')}: '
-                    '${(NutritionReferences.totalWaterMl(profile.gender) / 1000).toStringAsFixed(1)} L',
-              ),
-              const SizedBox(height: 6),
-              Text(
-                t(
-                  'These are reference values, not measured fibre or iron intake from your meals.',
-                  'Ezek referenciaértékek; az elfogyasztott rost és vas mennyiségét még nem méri az app.',
-                  'Acestea sunt referințe; aplicația nu măsoară încă aportul de fibre și fier.',
-                ),
-              ),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: Text(
-                  t(
-                    'Calculation and sources',
-                    'Számítás és források',
-                    'Calcul și surse',
-                  ),
-                ),
-                children: [
-                  Text(
-                    t(
-                      'With body fat: Katch–McArdle, 370 + 21.6 × fat-free mass. Otherwise: Mifflin–St Jeor. '
-                          'Both are estimates; a body-fat entry does not guarantee better accuracy. '
-                          'Activity factors, macro distribution and pace limits are app planning choices. '
-                          'Beverage goals are editable estimates; EFSA total water also includes food. For healthy adults.',
-                      'Testzsírral: Katch–McArdle, 370 + 21,6 × zsírmentes testtömeg. Egyébként: Mifflin–St Jeor. '
-                          'Mindkettő becslés; a testzsír megadása nem garantál nagyobb pontosságot. '
-                          'Az aktivitási szorzók, a makrófelosztás és az ütemkorlát az app tervezési döntései. '
-                          'Az ivási cél állítható becslés; az EFSA teljes vízreferenciája az ételt is tartalmazza. Egészséges felnőttekre.',
-                      'Cu procent de grăsime: Katch–McArdle, 370 + 21,6 × masa fără grăsime. Altfel: Mifflin–St Jeor. '
-                          'Ambele sunt estimări; procentul de grăsime nu garantează precizie mai bună. '
-                          'Factorii de activitate, distribuția macro și limitele de ritm sunt alegeri ale aplicației. '
-                          'Ținta pentru băuturi este editabilă; apa totală EFSA include alimentele. Pentru adulți sănătoși.',
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  for (final source in NutritionReferences.sources.entries)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: SelectableText('${source.key}\n${source.value}'),
                     ),
                 ],
               ),

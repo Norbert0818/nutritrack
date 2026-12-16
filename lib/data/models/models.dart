@@ -468,7 +468,7 @@ class CustomFoodItem {
   final String id;
   final String? barcode;
   final String title;
-  final int calories;
+  final num calories;
   final double protein;
   final double carbs;
   final double fat;
@@ -491,13 +491,34 @@ class CustomFoodItem {
     id: json['id'] as String,
     barcode: json['barcode'] as String?,
     title: json['title'] as String,
-    calories: json['calories'] as int,
+    calories: json['calories'] as num,
     protein: (json['protein'] as num).toDouble(),
     carbs: (json['carbs'] as num).toDouble(),
     fat: (json['fat'] as num).toDouble(),
     servingGrams: json['serving_grams'] as int? ?? 100,
     storeHint: json['store_hint'] as String?,
   );
+
+  NutritionValues get nutrition =>
+      NutritionValues(calories.toDouble(), protein, carbs, fat);
+  NutritionValues get per100g => nutrition.scaled(100 / servingGrams);
+  void validate() {
+    if (id.isEmpty ||
+        title.trim().isEmpty ||
+        title.length > 200 ||
+        servingGrams < 1 ||
+        servingGrams > 100000 ||
+        (barcode?.length ?? 0) > 128 ||
+        (storeHint?.length ?? 0) > 200 ||
+        ![
+          calories,
+          protein,
+          carbs,
+          fat,
+        ].every((value) => value.isFinite && value >= 0 && value <= 100000)) {
+      throw const FormatException('Invalid product');
+    }
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,

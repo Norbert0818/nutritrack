@@ -1,3 +1,4 @@
+import '../../../core/ui/app_theme.dart';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
@@ -21,12 +22,12 @@ class WeightChart extends StatelessWidget {
         height: 120,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: Colors.black26,
+          color: NutriColors.raised,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Text(
           'No weight entries yet. Tap "Log Weight" to start tracking.',
-          style: TextStyle(color: Colors.grey.shade400, fontSize: 13),
+          style: TextStyle(color: NutriColors.muted, fontSize: 13),
         ),
       );
     }
@@ -96,7 +97,7 @@ class _WeightChartPainter extends CustomPainter {
         canvas,
         val.toStringAsFixed(0),
         Offset(4, y - 6),
-        Colors.grey.shade400,
+        NutriColors.muted,
         10,
       );
     }
@@ -104,7 +105,7 @@ class _WeightChartPainter extends CustomPainter {
     if (targetWeightKg != null) {
       final targetY = yFor(targetWeightKg!);
       final targetPaint = Paint()
-        ..color = const Color(0xFF38BDF8).withValues(alpha: 0.65)
+        ..color = NutriColors.secondary.withValues(alpha: 0.65)
         ..strokeWidth = 1.4;
       for (double x = leftPad; x < leftPad + chartW; x += 8) {
         canvas.drawLine(
@@ -128,15 +129,15 @@ class _WeightChartPainter extends CustomPainter {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            const Color(0xFF22C55E).withValues(alpha: 0.28),
-            const Color(0xFF22C55E).withValues(alpha: 0.0),
+            NutriColors.primary.withValues(alpha: 0.28),
+            NutriColors.primary.withValues(alpha: 0.0),
           ],
         ).createShader(Rect.fromLTWH(leftPad, topPad, chartW, chartH));
       canvas.drawPath(areaPath, areaPaint);
     }
 
     final linePaint = Paint()
-      ..color = const Color(0xFF22C55E)
+      ..color = NutriColors.primary
       ..strokeWidth = 2.6
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
@@ -152,9 +153,9 @@ class _WeightChartPainter extends CustomPainter {
     }
     canvas.drawPath(path, linePaint);
 
-    final dotFill = Paint()..color = const Color(0xFF22C55E);
+    final dotFill = Paint()..color = NutriColors.primary;
     final dotStroke = Paint()
-      ..color = const Color(0xFF0F172A)
+      ..color = NutriColors.surface
       ..strokeWidth = 2
       ..style = PaintingStyle.stroke;
 
@@ -171,7 +172,7 @@ class _WeightChartPainter extends CustomPainter {
           canvas,
           shortDate,
           Offset(pt.dx - 14, topPad + chartH + 6),
-          Colors.grey.shade400,
+          NutriColors.muted,
           10,
         );
       }

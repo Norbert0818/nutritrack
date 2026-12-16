@@ -14,21 +14,28 @@ double? recipeNumber(String text) =>
     double.tryParse(text.trim().replaceAll(',', '.'));
 
 class CustomRecipesScreen extends ConsumerWidget {
-  const CustomRecipesScreen({super.key});
+  final bool embedded;
+  const CustomRecipesScreen({super.key, this.embedded = false});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final lang = ref.watch(profileProvider).lang,
         recipes = ref.watch(customRecipesProvider);
     String t(String en, String hu, String ro) => accountText(lang, en, hu, ro);
     return Scaffold(
-      appBar: AppBar(
+      appBar: embedded
+          ? null
+          : AppBar(
         title: Text(t('My recipes', 'Saját receptek', 'Rețetele mele')),
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: embedded
+          ? null
+          : FloatingActionButton.extended(
         icon: const Icon(Icons.add),
         label: Text(t('New recipe', 'Új recept', 'Rețetă nouă')),
         onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const CustomRecipeForm()),
+          MaterialPageRoute<void>(
+            builder: (_) => const CustomRecipeForm(),
+          ),
         ),
       ),
       body: recipes.isEmpty
@@ -391,14 +398,14 @@ class _CustomRecipeFormState extends ConsumerState<CustomRecipeForm> {
   }
 }
 
-class _IngredientDialog extends StatefulWidget {
+class _IngredientDialog extends ConsumerStatefulWidget {
   final String lang;
   const _IngredientDialog({required this.lang});
   @override
-  State<_IngredientDialog> createState() => _IngredientDialogState();
+  ConsumerState<_IngredientDialog> createState() => _IngredientDialogState();
 }
 
-class _IngredientDialogState extends State<_IngredientDialog> {
+class _IngredientDialogState extends ConsumerState<_IngredientDialog> {
   final _form = GlobalKey<FormState>();
   final _controllers = List.generate(6, (_) => TextEditingController());
   @override
@@ -413,6 +420,7 @@ class _IngredientDialogState extends State<_IngredientDialog> {
   Widget build(BuildContext context) {
     String t(String en, String hu, String ro) =>
         accountText(widget.lang, en, hu, ro);
+    final products = ref.watch(customFoodsProvider);
     final labels = [
       t('Ingredient name', 'Alapanyag neve', 'Numele ingredientului'),
       t(
@@ -441,6 +449,48 @@ class _IngredientDialogState extends State<_IngredientDialog> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (products.isNotEmpty) ...[
+                  DropdownButtonFormField<String>(
+                    key: const Key('ingredient-saved-product'),
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                      labelText: t(
+                        'From my products',
+                        'Saját termékeimből',
+                        'Din produsele mele',
+                      ),
+                    ),
+                    items: [
+                      for (final food in products)
+                        DropdownMenuItem(
+                          value: food.id,
+                          child: Text(
+                            food.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (id) {
+                      final food = products.firstWhere((food) => food.id == id),
+                          value = products
+                              .firstWhere((food) => food.id == id)
+                              .per100g;
+                      final values = [
+                        value.kcal,
+                        value.protein,
+                        value.carbs,
+                        value.fat,
+                      ];
+                      setState(() {
+                        _controllers[0].text = food.title;
+                        for (var i = 0; i < 4; i++)
+                          _controllers[i + 2].text = values[i].toString();
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 for (var i = 0; i < 6; i++)
                   TextFormField(
                     key: Key('ingredient-input-$i'),
