@@ -1,3 +1,5 @@
+import '../../core/ui/app_select_field.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -34,7 +36,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          SegmentedButton<String>(
+          AppChoiceGroup<String>(
             segments: const [
               ButtonSegment(value: 'hu', label: Text('HU')),
               ButtonSegment(value: 'en', label: Text('EN')),
@@ -46,28 +48,50 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
           const SizedBox(height: 12),
           Card(
-            child: ListTile(
-              title: Text(
-                '${profile.gender == 'female' ? _tr(lang, 'Female', 'Nő', 'Femeie') : _tr(lang, 'Male', 'Férfi', 'Bărbat')} • ${profile.age} • ${profile.heightCm} cm',
-              ),
-              subtitle: Text(
-                '${profile.weightKg.toStringAsFixed(1)} kg${profile.targetWeightKg == null ? '' : ' → ${profile.targetWeightKg!.toStringAsFixed(1)} kg'}\n'
-                    '${profile.mealsPerDay} ${_tr(lang, 'meals per day', 'étkezés naponta', 'mese pe zi')}',
-              ),
-              isThreeLine: true,
-              trailing: IconButton(
-                icon: const Icon(Icons.edit_outlined),
-                tooltip: _tr(
-                  lang,
-                  'Edit profile',
-                  'Profil szerkesztése',
-                  'Editează profilul',
-                ),
-                onPressed: () => _editBodyStats(context, profile),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${profile.gender == 'female' ? _tr(lang, 'Female', 'Nő', 'Femeie') : _tr(lang, 'Male', 'Férfi', 'Bărbat')} • ${profile.age} • ${profile.heightCm} cm',
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '${profile.weightKg.toStringAsFixed(1)} kg${profile.targetWeightKg == null
+                              ? ''
+                              : profile.paceKgPerWeek == 0
+                              ? ' • ${_tr(lang, 'saved target', 'mentett cél', 'țintă salvată')}: ${profile.targetWeightKg!.toStringAsFixed(1)} kg'
+                              : ' • ${_tr(lang, 'target', 'cél', 'țintă')}: ${profile.targetWeightKg!.toStringAsFixed(1)} kg'}\n'
+                              '${profile.mealsPerDay} ${_tr(lang, 'meals per day', 'étkezés naponta', 'mese pe zi')}',
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: const Icon(Icons.edit_outlined),
+                    tooltip: _tr(
+                      lang,
+                      'Edit profile',
+                      'Profil szerkesztése',
+                      'Editează profilul',
+                    ),
+                    onPressed: () => _editBodyStats(context, profile),
+                  ),
+                ],
               ),
             ),
           ),
-          NutritionSummary(profile: profile),
+          const SizedBox(height: 12),
+          NutritionSummary(
+            profile: profile,
+            onEditGoal: () =>
+                _editBodyStats(context, profile, suggestGoal: true),
+          ),
           const SizedBox(height: 12),
           Card(
             child: Padding(
@@ -105,6 +129,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ),
                   const SizedBox(height: 12),
                   WeightChart(
+                    lang: lang,
                     entries: weightLogs,
                     targetWeightKg: profile.targetWeightKg,
                   ),
@@ -131,17 +156,26 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Log Weight ($dateKey)'),
+        title: Text(
+          '${_tr(profile.lang, 'Log weight', 'Súly rögzítése', 'Înregistrează greutatea')} ($dateKey)',
+        ),
         content: TextField(
           controller: weightCtrl,
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'Weight (kg)'),
+          decoration: InputDecoration(
+            labelText: _tr(
+              profile.lang,
+              'Weight (kg)',
+              'Testsúly (kg)',
+              'Greutate (kg)',
+            ),
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+            child: Text(_tr(profile.lang, 'Cancel', 'Mégse', 'Anulează')),
           ),
           FilledButton(
             onPressed: () async {
@@ -170,14 +204,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               );
               if (ctx.mounted) Navigator.pop(ctx);
             },
-            child: const Text('Save'),
+            child: Text(_tr(profile.lang, 'Save', 'Mentés', 'Salvează')),
           ),
         ],
       ),
     );
   }
 
-  Future<void> _editBodyStats(BuildContext context, UserProfile profile) async {
+  Future<void> _editBodyStats(
+      BuildContext context,
+      UserProfile profile, {
+        bool suggestGoal = false,
+      }) async {
     await showDialog<void>(
       context: context,
       builder: (ctx) => Dialog(
@@ -210,7 +248,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(20),
                   child: ProfileSettingsForm(
-                    initialProfile: profile,
+                    initialProfile:
+                    suggestGoal && profile.targetWeightKg != null
+                        ? profile.copyWith(
+                      paceKgPerWeek:
+                      profile.targetWeightKg! < profile.weightKg
+                          ? -.5
+                          : .25,
+                    )
+                        : profile,
+                    focusGoal: suggestGoal,
                     onSave: (updated) async {
                       await ref.read(profileProvider.notifier).update(updated);
                       if (ctx.mounted) Navigator.pop(ctx);

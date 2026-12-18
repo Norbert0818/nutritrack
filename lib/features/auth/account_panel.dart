@@ -79,7 +79,7 @@ class _AccountPanelState extends ConsumerState<AccountPanel> {
               ),
             ],
             if (state.error != null) Text(accountMessage(lang, state.error!)),
-            if (_message != null) Text(_message!),
+            if (_message != null) Text(accountMessage(lang, _message!)),
           ],
         ),
       ),
@@ -92,7 +92,6 @@ class _AccountPanelState extends ConsumerState<AccountPanel> {
     final sync = ref.read(syncServiceProvider),
         cache = ref.read(hiveCacheProvider),
         date = ref.read(selectedDateProvider);
-    final lang = ref.read(profileProvider).lang;
     setState(() {
       _loading = true;
       _message = null;
@@ -151,17 +150,9 @@ class _AccountPanelState extends ConsumerState<AccountPanel> {
       ref.invalidate(customRecipesProvider);
       ref.invalidate(waterIntakeProvider);
       ref.read(planVersionProvider.notifier).state++;
-      setState(
-            () => _message = accountText(
-          lang,
-          'Cloud data loaded.',
-          'Felhőadatok betöltve.',
-          'Datele din cloud au fost încărcate.',
-        ),
-      );
+      setState(() => _message = 'cloud_loaded');
     } catch (_) {
-      if (mounted)
-        setState(() => _message = accountMessage(lang, 'cloud_failed'));
+      if (mounted) setState(() => _message = 'cloud_failed');
     } finally {
       if (mounted) setState(() => _loading = false);
     }

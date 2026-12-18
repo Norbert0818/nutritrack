@@ -1,6 +1,9 @@
+import '../../core/ui/app_select_field.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+
 import '../../core/l10n/app_strings.dart';
 import '../../core/l10n/food_strings.dart';
 import '../../core/ui/app_theme.dart';
@@ -209,10 +212,11 @@ class MealSlotField extends StatelessWidget {
     this.onChanged,
   });
   @override
-  Widget build(BuildContext context) => DropdownButtonFormField<String>(
+  Widget build(BuildContext context) => AppSelectField<String>(
+    lang: lang,
     key: const Key('food-meal-slot'),
     initialValue: value,
-    isExpanded: true,
+
     decoration: InputDecoration(
       labelText: FoodStrings.t(lang, 'meal'),
       prefixIcon: const Icon(Icons.restaurant_outlined),

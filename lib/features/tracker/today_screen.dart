@@ -1,7 +1,9 @@
 import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
 import '../../core/l10n/app_strings.dart';
 import '../../core/l10n/food_strings.dart';
 import '../../core/ui/app_theme.dart';
@@ -20,8 +22,14 @@ import 'add_food_screen.dart';
 import 'widgets/calorie_progress_bar.dart';
 import 'widgets/diary_cards.dart';
 
-class TodayScreen extends ConsumerWidget {
+class TodayScreen extends ConsumerStatefulWidget {
   const TodayScreen({super.key});
+  @override
+  ConsumerState<TodayScreen> createState() => _TodayScreenState();
+}
+
+class _TodayScreenState extends ConsumerState<TodayScreen> {
+  bool _navigationBusy = false;
   String _tr(String lang, String en, String hu, String ro) => lang == 'hu'
       ? hu
       : lang == 'ro'
@@ -55,7 +63,7 @@ class TodayScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final profile = ref.watch(profileProvider),
         prefs = ref.watch(foodPrefsProvider);
     final date = ref.watch(selectedDateProvider),
@@ -123,14 +131,20 @@ class TodayScreen extends ConsumerWidget {
             tooltip: _tr(lang, 'Choose date', 'Dátum választása', 'Alege data'),
             icon: const Icon(Icons.calendar_today_outlined),
             onPressed: () async {
-              final picked = await showDatePicker(
-                context: context,
-                initialDate: selected,
-                firstDate: DateTime(2025),
-                lastDate: DateTime(2100),
-              );
-              if (picked != null && context.mounted)
-                await _selectDate(ref, picked);
+              if (_navigationBusy) return;
+              _navigationBusy = true;
+              try {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: selected,
+                  firstDate: DateTime(2025),
+                  lastDate: DateTime(2100),
+                );
+                if (picked != null && context.mounted)
+                  await _selectDate(ref, picked);
+              } finally {
+                _navigationBusy = false;
+              }
             },
           ),
           IconButton(
@@ -230,35 +244,51 @@ class TodayScreen extends ConsumerWidget {
           const SizedBox(height: 12),
           AppReveal(
             order: 1,
-            child: Row(
-              children: [
-                Expanded(
-                  child: MacroMiniCard(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final stacked =
+                    constraints.maxWidth < 300 ||
+                        MediaQuery.textScalerOf(context).scale(14) > 19;
+                final cards = <Widget>[
+                  MacroMiniCard(
                     label: AppStrings.t(lang, 'protein'),
                     current: protein,
                     target: profile.targetProtein,
                     color: NutriColors.primary,
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: MacroMiniCard(
+                  MacroMiniCard(
                     label: AppStrings.t(lang, 'carbs'),
                     current: carbs,
                     target: profile.targetCarbs,
                     color: NutriColors.secondary,
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: MacroMiniCard(
+                  MacroMiniCard(
                     label: AppStrings.t(lang, 'fat'),
                     current: fat,
                     target: profile.targetFat,
                     color: NutriColors.accent,
                   ),
-                ),
-              ],
+                ];
+                return stacked
+                    ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final card in cards)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: card,
+                      ),
+                  ],
+                )
+                    : Row(
+                  children: [
+                    for (var i = 0; i < cards.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 8),
+                      Expanded(child: cards[i]),
+                    ],
+                  ],
+                );
+              },
             ),
           ),
           const SizedBox(height: 12),
@@ -636,24 +666,39 @@ class TodayScreen extends ConsumerWidget {
       WidgetRef ref, {
         DailyLogEntry? replacingEntry,
         String slot = 'snack',
-      }) => Navigator.push<void>(
-    context,
-    AppPageRoute(
-      builder: (_) => AddFoodScreen(
-        date: ref.read(selectedDateProvider),
-        initialSlot: slot,
-        replacing: replacingEntry,
-      ),
-    ),
-  );
+      }) async {
+    if (_navigationBusy) return;
+    _navigationBusy = true;
+    final date = ref.read(selectedDateProvider);
+    try {
+      await Navigator.push<void>(
+        context,
+        AppPageRoute(
+          builder: (_) => AddFoodScreen(
+            date: date,
+            initialSlot: slot,
+            replacing: replacingEntry,
+          ),
+        ),
+      );
+    } finally {
+      _navigationBusy = false;
+    }
+  }
 
   Future<void> _openBarcodeScanner(BuildContext context, WidgetRef ref) async {
-    final date = ref.read(selectedDateProvider),
-        scope = ref.read(hiveCacheProvider).scope;
-    final product = await scanProduct(context, ref);
-    if (product != null &&
-        context.mounted &&
-        ref.read(hiveCacheProvider).scope == scope)
-      await showProductPortion(context, product, date: date);
+    if (_navigationBusy) return;
+    _navigationBusy = true;
+    try {
+      final date = ref.read(selectedDateProvider),
+          scope = ref.read(hiveCacheProvider).scope;
+      final product = await scanProduct(context, ref);
+      if (product != null &&
+          context.mounted &&
+          ref.read(hiveCacheProvider).scope == scope)
+        await showProductPortion(context, product, date: date);
+    } finally {
+      _navigationBusy = false;
+    }
   }
 }

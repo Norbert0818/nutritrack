@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../../core/l10n/app_strings.dart';
 import '../../../core/l10n/food_strings.dart';
 import '../../../core/ui/app_theme.dart';
@@ -24,12 +25,11 @@ class MacroMiniCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(13),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Text(
               label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 11, color: NutriColors.muted),
             ),
             const SizedBox(height: 8),
@@ -85,15 +85,27 @@ class WaterDiaryCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              const Icon(Icons.water_drop_outlined, color: NutriColors.water),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  AppStrings.t(lang, 'water_tracker'),
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.water_drop_outlined,
+                    color: NutriColors.water,
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      AppStrings.t(lang, 'water_tracker'),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
               ),
               Text(
                 '${(currentMl / 1000).toStringAsFixed(2)} / ${(targetMl / 1000).toStringAsFixed(1)} L',
@@ -177,22 +189,29 @@ class MealDiarySection extends StatelessWidget {
                   Icon(_icon, color: NutriColors.secondary, size: 20),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      AppStrings.t(lang, slot),
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          AppStrings.t(lang, slot),
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        if (entries.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            '$consumed kcal',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: NutriColors.muted,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
-                  if (entries.isNotEmpty)
-                    Text(
-                      '$consumed kcal',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: NutriColors.muted,
-                      ),
-                    ),
                   IconButton(
                     key: ValueKey('add-to-$slot'),
                     tooltip: '${t('add_food')} · ${AppStrings.t(lang, slot)}',

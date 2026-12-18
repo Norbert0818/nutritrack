@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../../core/l10n/food_strings.dart';
 import '../../../core/ui/app_theme.dart';
 import '../../../core/ui/motion.dart';
@@ -17,125 +18,100 @@ class CalorieProgressBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final remaining = targetKcal - consumedKcal;
-    final progress = (consumedKcal / targetKcal.clamp(1, 99999)).clamp(
-      0.0,
-      1.0,
-    );
+    final progress = targetKcal > 0
+        ? (consumedKcal / targetKcal).clamp(0.0, 1.0)
+        : 0.0;
     final color = remaining < 0 ? NutriColors.accent : NutriColors.primary;
     return Semantics(
       label: '$consumedKcal / $targetKcal kcal',
       child: Container(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF302A25), Color(0xFF252629)],
-          ),
-          borderRadius: BorderRadius.circular(28),
-          border: Border.all(color: NutriColors.primary.withValues(alpha: .13)),
+          color: NutriColors.surface,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: NutriColors.primary.withValues(alpha: .16)),
         ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
               title ?? FoodStrings.t(lang, 'day_balance'),
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                color: NutriColors.foreground,
-              ),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
-            const SizedBox(height: 22),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(height: 20),
+            Center(
+              child: SizedBox(
+                key: const Key('calorie-ring'),
+                width: 132,
+                height: 132,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0, end: progress),
+                  duration: motionDuration(context, 500),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, amount, __) => Stack(
+                    fit: StackFit.expand,
                     children: [
-                      Text(
-                        FoodStrings.t(
-                          lang,
-                          remaining < 0 ? 'over' : 'remaining',
-                        ),
-                        style: const TextStyle(
-                          color: NutriColors.muted,
-                          fontSize: 13,
-                        ),
+                      CircularProgressIndicator(
+                        value: amount,
+                        strokeWidth: 8,
+                        strokeCap: StrokeCap.round,
+                        color: color,
+                        backgroundColor: NutriColors.raised,
                       ),
-                      const SizedBox(height: 2),
-                      TweenAnimationBuilder<double>(
-                        tween: Tween(begin: 0, end: remaining.abs().toDouble()),
-                        duration: motionDuration(context, 550),
-                        curve: Curves.easeOutCubic,
-                        builder: (_, number, __) => FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            '${number.round()}',
-                            style: TextStyle(
-                              fontSize: 44,
-                              height: 1.2,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -1.5,
-                              color: color,
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    '$consumedKcal',
+                                    style: TextStyle(
+                                      fontSize: 32,
+                                      fontWeight: FontWeight.w800,
+                                      color: color,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                const Text(
+                                  'kcal',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: NutriColors.muted,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       ),
-                      const Text(
-                        'kcal',
-                        style: TextStyle(color: NutriColors.muted),
-                      ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 14),
-                SizedBox(
-                  width: 86,
-                  height: 86,
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween(begin: 0, end: progress),
-                    duration: motionDuration(context, 650),
-                    curve: Curves.easeOutCubic,
-                    builder: (_, value, __) => Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        CircularProgressIndicator(
-                          value: value,
-                          strokeWidth: 7,
-                          strokeCap: StrokeCap.round,
-                          color: color,
-                          backgroundColor: Colors.white.withValues(alpha: .08),
-                        ),
-                        Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.local_fire_department_rounded,
-                                color: color,
-                                size: 23,
-                              ),
-                              Text(
-                                '${(progress * 100).round()}%',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 15,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 18),
             Text(
               '$consumedKcal / $targetKcal kcal',
-              style: const TextStyle(fontSize: 13, color: NutriColors.muted),
+              key: const Key('calorie-total'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${remaining.abs()} kcal · ${FoodStrings.t(lang, remaining < 0 ? 'over' : 'remaining')}',
+              key: const Key('calorie-remaining'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                color: remaining < 0 ? NutriColors.accent : NutriColors.muted,
+              ),
             ),
           ],
         ),

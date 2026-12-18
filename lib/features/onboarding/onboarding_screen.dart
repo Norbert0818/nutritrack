@@ -1,4 +1,6 @@
+import '../../core/ui/app_select_field.dart';
 import '../../core/ui/app_theme.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -108,15 +110,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                SegmentedButton<String>(
+                AppChoiceGroup<String>(
                   segments: const [
                     ButtonSegment(value: 'hu', label: Text('Magyar')),
                     ButtonSegment(value: 'en', label: Text('English')),
                     ButtonSegment(value: 'ro', label: Text('Română')),
                   ],
                   selected: {_lang},
-                  onSelectionChanged: (s) =>
-                      setState(() => _lang = s.first),
+                  onSelectionChanged: (s) {
+                    setState(() => _lang = s.first);
+                    ref
+                        .read(profileProvider.notifier)
+                        .setLanguage(s.first);
+                  },
                 ),
                 if (widget.cloudUnavailable)
                   Padding(

@@ -1,3 +1,5 @@
+import 'core/l10n/account_strings.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -130,6 +132,11 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   Widget build(BuildContext context) {
     final lang = ref.watch(profileProvider).lang;
+    final compact =
+        MediaQuery.sizeOf(context).width < 380 ||
+            MediaQuery.textScalerOf(context).scale(11) > 14;
+    String short(String en, String hu, String ro) =>
+        accountText(lang, en, hu, ro);
 
     return Scaffold(
       body: FadeTransition(
@@ -165,17 +172,23 @@ class _MainShellState extends ConsumerState<MainShell>
           NavigationDestination(
             icon: const Icon(Icons.auto_stories_outlined),
             selectedIcon: const Icon(Icons.auto_stories_rounded),
-            label: FoodStrings.t(lang, 'kitchen'),
+            label: compact
+                ? short('Kitchen', 'Konyha', 'Rețete')
+                : FoodStrings.t(lang, 'kitchen'),
           ),
           NavigationDestination(
             icon: const Icon(Icons.shopping_bag_outlined),
             selectedIcon: const Icon(Icons.shopping_bag_rounded),
-            label: AppStrings.t(lang, 'tab_shopping'),
+            label: compact
+                ? short('List', 'Lista', 'Listă')
+                : AppStrings.t(lang, 'tab_shopping'),
           ),
           NavigationDestination(
             icon: const Icon(Icons.camera_alt_outlined),
             selectedIcon: const Icon(Icons.camera_alt_rounded),
-            label: AppStrings.t(lang, 'tab_photo_ai'),
+            label: compact
+                ? short('Photo', 'AI fotó', 'Foto AI')
+                : AppStrings.t(lang, 'tab_photo_ai'),
           ),
           NavigationDestination(
             icon: const Icon(Icons.person_outline_rounded),

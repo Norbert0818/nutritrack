@@ -1,3 +1,5 @@
+import '../../core/ui/app_select_field.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,12 +22,18 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
   int _days = 7;
   String _store = 'all';
   final _checked = <String>{};
+  String? _checkScope;
   @override
   Widget build(BuildContext context) {
     final lang = ref.watch(profileProvider).lang;
     String t(String en, String hu, String ro) => offerText(lang, en, hu, ro);
     final date = ref.watch(selectedDateProvider),
         cache = ref.watch(hiveCacheProvider);
+    final checkScope = '${cache.scope}:$date:$_days';
+    if (_checkScope != checkScope) {
+      _checked.clear();
+      _checkScope = checkScope;
+    }
     final offers = ref.watch(offersProvider);
     ref.watch(dailyLogsProvider);
     ref.watch(planVersionProvider);
@@ -77,7 +85,7 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
             children: [
               OffersShortcut(lang: lang),
               const SizedBox(height: 8),
-              SegmentedButton<int>(
+              AppChoiceGroup<int>(
                 segments: [
                   for (final days in [1, 3, 7])
                     ButtonSegment(
@@ -178,7 +186,9 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                 ),
                 for (final line in quote.purchases)
                   Card(
+                    margin: const EdgeInsets.only(bottom: 10),
                     child: CheckboxListTile(
+                      controlAffinity: ListTileControlAffinity.leading,
                       value: _checked.contains(line.offer.id),
                       onChanged: (value) => setState(() {
                         value == true
@@ -211,6 +221,7 @@ class _ShoppingScreenState extends ConsumerState<ShoppingScreen> {
                   ),
                 for (final need in quote.unknown)
                   CheckboxListTile(
+                    controlAffinity: ListTileControlAffinity.leading,
                     value: _checked.contains(need.key),
                     onChanged: (value) => setState(() {
                       value == true

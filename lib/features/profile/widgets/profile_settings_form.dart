@@ -1,3 +1,5 @@
+import '../../../core/ui/app_select_field.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/utils/macro_calc.dart';
@@ -11,12 +13,14 @@ class ProfileSettingsForm extends StatefulWidget {
   final Future<void> Function(UserProfile) onSave;
   final String? submitLabel;
   final bool blank;
+  final bool focusGoal;
   const ProfileSettingsForm({
     super.key,
     required this.initialProfile,
     required this.onSave,
     this.submitLabel,
     this.blank = false,
+    this.focusGoal = false,
   });
   @override
   State<ProfileSettingsForm> createState() => _ProfileSettingsFormState();
@@ -24,6 +28,7 @@ class ProfileSettingsForm extends StatefulWidget {
 
 class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
   final _form = GlobalKey<FormState>();
+  final _goalSection = GlobalKey();
   late final TextEditingController _height,
       _weight,
       _target,
@@ -34,6 +39,7 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
   late double _pace;
   late int _meals;
   bool _saving = false;
+  bool _goalSelected = false;
   String? _error;
   UserProfile? _preview;
   String t(String en, String hu, String ro) =>
@@ -71,7 +77,18 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
     _pace = p.paceKgPerWeek.isFinite
         ? p.paceKgPerWeek.clamp(-1, .5).toDouble()
         : 0;
+    _goalSelected =
+        !widget.blank &&
+            !(_pace == 0 &&
+                p.targetWeightKg != null &&
+                (p.targetWeightKg! - p.weightKg).abs() > .1);
     _meals = [3, 4, 5].contains(p.mealsPerDay) ? p.mealsPerDay : 4;
+    if (widget.focusGoal)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final goalContext = _goalSection.currentContext;
+        if (mounted && goalContext != null)
+          Scrollable.ensureVisible(goalContext, alignment: .05);
+      });
   }
 
   @override
@@ -139,6 +156,16 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
   );
   UserProfile? _read() {
     if (!_form.currentState!.validate()) return null;
+    if (!_goalSelected) {
+      setState(
+            () => _error = t(
+          'Choose a weight goal before saving.',
+          'Mentés előtt válassz testsúlycélt: fogyás, szintentartás vagy gyarapodás.',
+          'Alege obiectivul de greutate înainte de salvare.',
+        ),
+      );
+      return null;
+    }
     if (_gender.isEmpty) {
       setState(
             () => _error = t(
@@ -177,9 +204,9 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
       setState(
             () => _error = errors.contains('pace_direction')
             ? t(
-          'The weekly pace must point towards your target weight. Choose 0 for maintenance.',
-          'A heti ütem iránya egyezzen a célsúllyal. Szintentartáshoz válassz 0-t.',
-          'Ritmul săptămânal trebuie să corespundă greutății țintă. Alege 0 pentru menținere.',
+          'Your selected goal and target weight point in different directions. Check both.',
+          'A kiválasztott cél és a célsúly iránya eltér. Ellenőrizd mindkettőt.',
+          'Obiectivul selectat și greutatea țintă au direcții diferite. Verifică-le.',
         )
             : t(
           'Check the profile fields.',
@@ -316,7 +343,8 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
             'Opțional. Lasă gol dacă nu știi. Completat: Katch–McArdle; gol: Mifflin–St Jeor.',
           ),
         ),
-        DropdownButtonFormField<String>(
+        AppSelectField<String>(
+          lang: widget.initialProfile.lang,
           initialValue: _activity.isEmpty ? null : _activity,
           validator: (value) => value == null
               ? t(
@@ -325,8 +353,7 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
             'Alege nivelul de activitate.',
           )
               : null,
-          isExpanded: true,
-          itemHeight: null,
+
           decoration: InputDecoration(
             labelText: t('Activity', 'Aktivitás', 'Activitate'),
           ),
@@ -377,19 +404,22 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
         ),
         const SizedBox(height: 20),
         WeeklyPaceControl(
+          key: _goalSection,
           lang: widget.initialProfile.lang,
           value: _pace,
+          goalSelected: _goalSelected,
           onChanged: _saving
               ? null
               : (value) => setState(() {
             _pace = value;
+            _goalSelected = true;
             _preview = null;
           }),
         ),
         const SizedBox(height: 12),
         Text(t('Meals per day', 'Étkezések naponta', 'Mese pe zi')),
         const SizedBox(height: 8),
-        SegmentedButton<int>(
+        AppChoiceGroup<int>(
           segments: [
             for (final count in [3, 4, 5])
               ButtonSegment(value: count, label: Text('$count')),

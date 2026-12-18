@@ -20,6 +20,7 @@ import '../services/recipe_repository.dart';
 import '../services/sync_service.dart';
 import 'hive_cache.dart';
 import 'auth_providers.dart';
+import 'app_language.dart';
 
 // All mutations save locally first. A failed background upload must not
 // become an unhandled Future error or prevent using the app offline.
@@ -33,6 +34,15 @@ void _queueSync(Future<void> request) {
 
 final hiveCacheProvider = Provider<HiveCache>(
       (ref) => HiveCache(accountId: ref.watch(currentAccountProvider)?.id),
+);
+
+// Capture the storage handle once. Its global language key is shared by the
+// guest and signed-in accounts; changing accounts must not reset the UI locale.
+final appLanguageStorageProvider = Provider<HiveCache>(
+      (ref) => ref.read(hiveCacheProvider),
+);
+final appLanguageProvider = StateNotifierProvider<AppLanguageNotifier, String>(
+      (ref) => AppLanguageNotifier(ref.watch(appLanguageStorageProvider)),
 );
 
 final syncServiceProvider = Provider<SyncService>(
@@ -154,25 +164,63 @@ final accountBootstrapProvider = FutureProvider<void>((ref) async {
 class ProfileNotifier extends StateNotifier<UserProfile> {
   final HiveCache _cache;
   final SyncService _sync;
+  final Future<void> Function(String)? _changeLanguage;
+  Future<void> _profileWrites = Future.value(),
+      _profileUploads = Future.value();
 
-  ProfileNotifier(this._cache, this._sync)
-      : super(ProfileTargets.migrate(_cache.loadProfile()));
+  ProfileNotifier(
+      this._cache,
+      this._sync, {
+        String? language,
+        Future<void> Function(String)? changeLanguage,
+      }) : _changeLanguage = changeLanguage,
+        super(
+        ProfileTargets.migrate(_cache.loadProfile()).copyWith(lang: language),
+      );
 
   Future<void> update(UserProfile updated) async {
-    state = ProfileTargets.recalculate(updated);
-    await _cache.saveProfile(state);
-    _queueSync(_sync.syncProfile(state));
+    final next = ProfileTargets.recalculate(updated.copyWith(lang: state.lang));
+    state = next;
+    final save = _profileWrites
+        .catchError((Object _) {})
+        .then((_) => _cache.saveProfile(next));
+    _profileWrites = save;
+    await save;
+    _profileUploads = _profileUploads
+        .catchError((Object _) {})
+        .then((_) => _sync.syncProfile(next));
+    _queueSync(_profileUploads);
   }
 
-  Future<void> setLanguage(String lang) => update(state.copyWith(lang: lang));
+  void applyLanguage(String lang) {
+    if (mounted && state.lang != lang) state = state.copyWith(lang: lang);
+  }
+
+  Future<void> setLanguage(String lang) async {
+    if (!AppLanguageNotifier.supported.contains(lang))
+      throw ArgumentError.value(lang, 'lang');
+    if (_changeLanguage != null) return _changeLanguage(lang);
+    applyLanguage(lang);
+    await _cache.saveAppLanguage(lang);
+  }
 }
 
-final profileProvider = StateNotifierProvider<ProfileNotifier, UserProfile>(
-      (ref) => ProfileNotifier(
+final profileProvider = StateNotifierProvider<ProfileNotifier, UserProfile>((
+    ref,
+    ) {
+  final notifier = ProfileNotifier(
     ref.watch(hiveCacheProvider),
     ref.watch(syncServiceProvider),
-  ),
-);
+    language: ref.read(appLanguageProvider),
+    changeLanguage: (lang) =>
+        ref.read(appLanguageProvider.notifier).setLanguage(lang),
+  );
+  ref.listen<String>(
+    appLanguageProvider,
+        (_, next) => notifier.applyLanguage(next),
+  );
+  return notifier;
+});
 
 // Food Preferences (Favorites & Excluded)
 class FoodPrefsState {

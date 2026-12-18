@@ -83,10 +83,8 @@ class AppPageRoute<T> extends PageRouteBuilder<T> {
     reverseTransitionDuration: const Duration(milliseconds: 240),
     transitionsBuilder: (context, animation, _, child) {
       if (MediaQuery.disableAnimationsOf(context)) return child;
-      final curved = CurvedAnimation(
-        parent: animation,
-        curve: Curves.easeOutCubic,
-        reverseCurve: Curves.easeInCubic,
+      final curved = animation.drive(
+        CurveTween(curve: Curves.easeOutCubic),
       );
       return FadeTransition(
         opacity: curved,

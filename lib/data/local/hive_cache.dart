@@ -44,6 +44,10 @@ class HiveCache {
 
   Future<void> removeLegacyAiKey() => _box.delete('gemini_api_key');
 
+  // Language is a device preference, independent of account nutrition data.
+  String? loadAppLanguage() => _box.get('app_language_v1') as String?;
+  Future<void> saveAppLanguage(String lang) => _box.put('app_language_v1', lang);
+
   UserProfile loadProfile() {
     final raw = _get('profile') as String?;
     if (raw == null) return const UserProfile();

@@ -8,10 +8,12 @@ import '../../../core/utils/profile_targets.dart';
 class NutritionSummary extends StatelessWidget {
   final UserProfile profile;
   final bool compact;
+  final VoidCallback? onEditGoal;
   const NutritionSummary({
     super.key,
     required this.profile,
     this.compact = false,
+    this.onEditGoal,
   });
   String t(String en, String hu, String ro) => profile.lang == 'hu'
       ? hu
@@ -55,6 +57,10 @@ class NutritionSummary extends StatelessWidget {
     final isKatch = calc.equation == 'katch_mcardle';
     final equation = isKatch ? 'Katch–McArdle' : 'Mifflin–St Jeor';
     final delta = calc.dailyDeficitKcal;
+    final inactiveTarget =
+        profile.paceKgPerWeek == 0 &&
+            profile.targetWeightKg != null &&
+            (profile.targetWeightKg! - profile.weightKg).abs() > .1;
     final paceLimited = calc.adjustments.any(
           (reason) => reason != 'protein_reference_unmet',
     );
@@ -64,6 +70,57 @@ class NutritionSummary extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text(
+              profile.paceKgPerWeek < 0
+                  ? t('Goal: lose weight', 'Cél: fogyás', 'Obiectiv: slăbire')
+                  : profile.paceKgPerWeek > 0
+                  ? t(
+                'Goal: gain weight',
+                'Cél: gyarapodás',
+                'Obiectiv: creștere în greutate',
+              )
+                  : t(
+                'Goal: maintain current weight',
+                'Cél: jelenlegi testsúly megtartása',
+                'Obiectiv: menținerea greutății actuale',
+              ),
+              key: const Key('active-nutrition-goal'),
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 12),
+            if (inactiveTarget) ...[
+              Text(
+                t(
+                  'Saved target: ${profile.targetWeightKg} kg. Maintenance is active, so this budget maintains your current weight. To change weight, choose a goal and weekly pace.',
+                  'Mentett célsúly: ${profile.targetWeightKg} kg. Most szintentartás aktív, ezért a keret a jelenlegi testsúly megtartásához tartozik. Fogyáshoz vagy gyarapodáshoz válassz célt és heti ütemet.',
+                  'Țintă salvată: ${profile.targetWeightKg} kg. Menținerea este activă, deci bugetul păstrează greutatea actuală. Pentru schimbare, alege un obiectiv și ritmul săptămânal.',
+                ),
+                key: const Key('inactive-target-warning'),
+              ),
+              if (onEditGoal != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: OutlinedButton.icon(
+                    key: const Key('fix-weight-goal'),
+                    onPressed: onEditGoal,
+                    icon: const Icon(Icons.tune_rounded),
+                    label: Text(
+                      profile.targetWeightKg! < profile.weightKg
+                          ? t(
+                        'Set a weight-loss goal',
+                        'Fogyási cél beállítása',
+                        'Setează obiectivul de slăbire',
+                      )
+                          : t(
+                        'Set a weight-gain goal',
+                        'Gyarapodási cél beállítása',
+                        'Setează creșterea în greutate',
+                      ),
+                    ),
+                  ),
+                ),
+              const Divider(height: 24),
+            ],
             if (!compact) ...[
               Text(
                 t(
@@ -173,6 +230,7 @@ class NutritionSummary extends StatelessWidget {
               ),
             if (!compact) ...[
               ExpansionTile(
+                key: const PageStorageKey('nutrition-activity-table'),
                 tilePadding: EdgeInsets.zero,
                 title: Text(
                   t(

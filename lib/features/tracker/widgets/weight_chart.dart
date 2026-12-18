@@ -1,4 +1,5 @@
 import '../../../core/ui/app_theme.dart';
+import '../../../core/l10n/account_strings.dart';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
@@ -8,11 +9,13 @@ import '../../../data/models/models.dart';
 class WeightChart extends StatelessWidget {
   final List<WeightLogEntry> entries;
   final double? targetWeightKg;
+  final String lang;
 
   const WeightChart({
     super.key,
     required this.entries,
     required this.targetWeightKg,
+    this.lang = 'en',
   });
 
   @override
@@ -26,7 +29,12 @@ class WeightChart extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
         ),
         child: Text(
-          'No weight entries yet. Tap "Log Weight" to start tracking.',
+          accountText(
+            lang,
+            'No weight entries yet. Tap "Log weight" to start tracking.',
+            'Még nincs súlybejegyzés. A „Súly rögzítése” gombbal kezdheted el.',
+            'Nu există încă înregistrări. Apasă „Înregistrează greutatea” pentru a începe.',
+          ),
           style: TextStyle(color: NutriColors.muted, fontSize: 13),
         ),
       );

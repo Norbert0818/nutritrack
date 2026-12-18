@@ -1,6 +1,9 @@
+import '../../core/ui/app_select_field.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+
 import '../../core/l10n/food_strings.dart';
 import '../../core/l10n/account_strings.dart';
 import '../../core/ui/app_theme.dart';
@@ -31,6 +34,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   late String _slot;
   int _tab = 0;
   String _query = '';
+  bool _openingPhoto = false;
   @override
   void initState() {
     super.initState();
@@ -186,20 +190,28 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   }
 
   Future<void> _openPhoto() async {
-    final scope = ref.read(hiveCacheProvider).scope;
-    final saved = await Navigator.push<bool>(
-      context,
-      AppPageRoute(
-        builder: (_) => PhotoAiScreen(
-          date: widget.date,
-          initialSlot: _slot,
-          replacing: widget.replacing,
-          closeAfterSave: true,
+    if (_openingPhoto) return;
+    _openingPhoto = true;
+    try {
+      final scope = ref.read(hiveCacheProvider).scope;
+      final saved = await Navigator.push<bool>(
+        context,
+        AppPageRoute(
+          builder: (_) => PhotoAiScreen(
+            date: widget.date,
+            initialSlot: _slot,
+            replacing: widget.replacing,
+            closeAfterSave: true,
+          ),
         ),
-      ),
-    );
-    if (saved == true && mounted && ref.read(hiveCacheProvider).scope == scope)
-      Navigator.pop(context, true);
+      );
+      if (saved == true &&
+          mounted &&
+          ref.read(hiveCacheProvider).scope == scope)
+        Navigator.pop(context, true);
+    } finally {
+      _openingPhoto = false;
+    }
   }
 
   Widget _products(List<CustomFoodItem> foods, String lang) {
@@ -534,7 +546,7 @@ class _RecipePortionSheetState extends ConsumerState<_RecipePortionSheet> {
           ),
           const SizedBox(height: 18),
           if (recipe.yieldGrams != null)
-            SegmentedButton<String>(
+            AppChoiceGroup<String>(
               segments: [
                 ButtonSegment(value: 'portion', label: Text(t('servings'))),
                 ButtonSegment(value: 'g', label: Text(t('grams'))),

@@ -1,3 +1,5 @@
+import '../../core/ui/app_select_field.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -133,9 +135,10 @@ class _OffersScreenState extends ConsumerState<OffersScreen> {
             onChanged: (value) =>
                 notifier.preferences(prefs.copyWith(enabled: value)),
           ),
-          DropdownButtonFormField<String>(
+          AppSelectField<String>(
+            lang: lang,
             initialValue: prefs.city.isEmpty ? '' : 'Zalău',
-            isExpanded: true,
+
             decoration: InputDecoration(
               labelText: t(
                 'Offer area',
@@ -390,6 +393,7 @@ class _OffersScreenState extends ConsumerState<OffersScreen> {
             }),
           ),
           CheckboxListTile(
+            controlAffinity: ListTileControlAffinity.leading,
             contentPadding: EdgeInsets.zero,
             title: Text(t('Favorites only', 'Csak kedvencek', 'Doar favorite')),
             value: _onlyFavorites,

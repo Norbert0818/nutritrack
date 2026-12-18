@@ -1,6 +1,9 @@
+import '../../core/ui/app_select_field.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
+
 import '../../core/l10n/account_strings.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/utils/portion_planner.dart';
@@ -160,7 +163,8 @@ class _CustomRecipeFormState extends ConsumerState<CustomRecipeForm> {
                     ? null
                     : t('Enter a name.', 'Adj meg nevet.', 'Introdu un nume.'),
               ),
-              DropdownButtonFormField<String>(
+              AppSelectField<String>(
+                lang: lang,
                 initialValue: _meal,
                 decoration: InputDecoration(
                   labelText: t('Meal type', 'Étkezés típusa', 'Tipul mesei'),
@@ -224,7 +228,7 @@ class _CustomRecipeFormState extends ConsumerState<CustomRecipeForm> {
                 (text?.trim().isEmpty ?? true) ? null : positive(text),
               ),
               const SizedBox(height: 16),
-              SegmentedButton<bool>(
+              AppChoiceGroup<bool>(
                 segments: [
                   ButtonSegment(
                     value: true,
@@ -450,9 +454,10 @@ class _IngredientDialogState extends ConsumerState<_IngredientDialog> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (products.isNotEmpty) ...[
-                  DropdownButtonFormField<String>(
+                  AppSelectField<String>(
+                    lang: widget.lang,
                     key: const Key('ingredient-saved-product'),
-                    isExpanded: true,
+
                     decoration: InputDecoration(
                       labelText: t(
                         'From my products',
@@ -619,8 +624,12 @@ class _CustomRecipeDetailsState extends ConsumerState<CustomRecipeDetails> {
               'Cantitatea consumată',
             ),
           ),
-          DropdownButtonFormField<String>(
+          AppSelectField<String>(
+            lang: lang,
             initialValue: _unit,
+            decoration: InputDecoration(
+              labelText: t('Unit', 'Mértékegység', 'Unitate'),
+            ),
             items: [
               DropdownMenuItem(
                 value: 'portion',

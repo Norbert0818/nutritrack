@@ -1,3 +1,5 @@
+import '../../core/ui/app_select_field.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -370,7 +372,8 @@ class _ManualOfferDialogState extends State<ManualOfferDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                DropdownButtonFormField<String>(
+                AppSelectField<String>(
+                  lang: widget.lang,
                   initialValue: _store,
                   decoration: InputDecoration(
                     labelText: t('Shop', 'Bolt', 'Magazin'),
@@ -422,7 +425,8 @@ class _ManualOfferDialogState extends State<ManualOfferDialog> {
                     'Cantitatea aferentă prețului',
                   ),
                 ),
-                DropdownButtonFormField<String>(
+                AppSelectField<String>(
+                  lang: widget.lang,
                   initialValue: _unit,
                   decoration: InputDecoration(
                     labelText: t('Unit', 'Mértékegység', 'Unitate'),
@@ -511,7 +515,8 @@ class _ManualOfferDialogState extends State<ManualOfferDialog> {
                     'Data finală incorectă',
                   ),
                 ),
-                DropdownButtonFormField<String>(
+                AppSelectField<String>(
+                  lang: widget.lang,
                   initialValue: _city,
                   decoration: InputDecoration(
                     labelText: t(
@@ -533,6 +538,7 @@ class _ManualOfferDialogState extends State<ManualOfferDialog> {
                   onChanged: (value) => setState(() => _city = value!),
                 ),
                 CheckboxListTile(
+                  controlAffinity: ListTileControlAffinity.leading,
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     t(
@@ -545,6 +551,7 @@ class _ManualOfferDialogState extends State<ManualOfferDialog> {
                   onChanged: (value) => setState(() => _card = value!),
                 ),
                 CheckboxListTile(
+                  controlAffinity: ListTileControlAffinity.leading,
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     t(

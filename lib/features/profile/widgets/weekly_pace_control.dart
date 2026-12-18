@@ -1,204 +1,132 @@
 import 'package:material_ui/material_ui.dart';
+
 import '../../../core/l10n/account_strings.dart';
+import '../../../core/ui/app_select_field.dart';
+
+enum WeightGoal { lose, maintain, gain }
 
 class WeeklyPaceControl extends StatelessWidget {
   final String lang;
   final double value;
   final ValueChanged<double>? onChanged;
+  final bool goalSelected;
   const WeeklyPaceControl({
     super.key,
     required this.lang,
     required this.value,
     this.onChanged,
+    this.goalSelected = true,
   });
   String _amount(double number) =>
       number.abs().toStringAsFixed(2).replaceAll('.', lang == 'en' ? '.' : ',');
   @override
   Widget build(BuildContext context) {
     String t(String en, String hu, String ro) => accountText(lang, en, hu, ro);
+    final pace = value.isFinite ? value : 0.0;
+    final goal = pace < 0
+        ? WeightGoal.lose
+        : pace > 0
+        ? WeightGoal.gain
+        : WeightGoal.maintain;
+    final labels = {
+      WeightGoal.lose: t('Lose weight', 'Fogyás', 'Slăbire'),
+      WeightGoal.maintain: t('Maintain weight', 'Szintentartás', 'Menținere'),
+      WeightGoal.gain: t('Gain weight', 'Gyarapodás', 'Creștere în greutate'),
+    };
     final paces = <double>{
-      if (value < 0) ...[-1.0, -.75, -.5, -.25] else ...[.25, .5],
-      if (value.isFinite && value != 0) value,
-    }.toList()..sort();
-    String label(double pace) => pace == 0
-        ? t('Maintain my weight', 'Testsúly megtartása', 'Menținerea greutății')
-        : pace < 0
-        ? t(
-      'Lose ${_amount(pace)} kg per week',
-      'Heti ${_amount(pace)} kg fogyás',
-      'Slăbire cu ${_amount(pace)} kg/săptămână',
-    )
-        : t(
-      'Gain ${_amount(pace)} kg per week',
-      'Heti ${_amount(pace)} kg gyarapodás',
-      'Creștere cu ${_amount(pace)} kg/săptămână',
-    );
+      if (pace < 0) ...[-.25, -.5, -.75, -1.0] else ...[.25, .5],
+      if (pace != 0) pace,
+    }.toList()..sort((a, b) => a.abs().compareTo(b.abs()));
     return Card(
-      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              t(
-                'How fast would you like your weight to change?',
-                'Milyen gyors testsúlyváltozást szeretnél?',
-                'Cât de repede dorești să se schimbe greutatea?',
-              ),
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            FilledButton.icon(
+            AppSelectField<WeightGoal>(
               key: const Key('choose-goal'),
-              icon: Icon(
-                value < 0
-                    ? Icons.trending_down
-                    : value > 0
-                    ? Icons.trending_up
-                    : Icons.balance,
+              lang: lang,
+              initialValue: goalSelected ? goal : null,
+              decoration: InputDecoration(
+                labelText: t('My goal', 'Célom', 'Obiectivul meu'),
               ),
-              label: Text(
-                value < 0
-                    ? t('Weight loss', 'Fogyás', 'Slăbire')
-                    : value > 0
-                    ? t('Weight gain', 'Gyarapodás', 'Creștere în greutate')
-                    : t(
-                  'Maintain my weight',
-                  'Testsúly megtartása',
-                  'Menținerea greutății',
-                ),
-              ),
-              onPressed: onChanged == null
+              items: [
+                for (final mode in WeightGoal.values)
+                  DropdownMenuItem(value: mode, child: Text(labels[mode]!)),
+              ],
+              onChanged: onChanged == null
                   ? null
-                  : () => showModalBottomSheet<void>(
-                context: context,
-                showDragHandle: true,
-                isScrollControlled: true,
-                builder: (sheetContext) => SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          t(
-                            'For the next period I would like to…',
-                            'A következő időszakban ezt szeretném…',
-                            'În perioada următoare doresc să…',
-                          ),
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        for (final mode in [-1, 0, 1])
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: FilledButton.icon(
-                              style: FilledButton.styleFrom(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 18,
-                                ),
-                              ),
-                              icon: Icon(
-                                mode < 0
-                                    ? Icons.trending_down
-                                    : mode > 0
-                                    ? Icons.trending_up
-                                    : Icons.balance,
-                              ),
-                              label: Text(
-                                mode < 0
-                                    ? t(
-                                  'Lose weight',
-                                  'Fogyni',
-                                  'Slăbesc',
-                                )
-                                    : mode > 0
-                                    ? t(
-                                  'Gain weight',
-                                  'Gyarapodni',
-                                  'Cresc în greutate',
-                                )
-                                    : t(
-                                  'Maintain my weight',
-                                  'Megtartani a testsúlyomat',
-                                  'Îmi mențin greutatea',
-                                ),
-                              ),
-                              onPressed: () {
-                                Navigator.pop(sheetContext);
-                                onChanged!(
-                                  mode < 0
-                                      ? (value < 0 ? value : -.5)
-                                      : mode > 0
-                                      ? (value > 0 ? value : .25)
-                                      : 0,
-                                );
-                              },
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+                  : (next) {
+                if (next == null) return;
+                onChanged!(switch (next) {
+                  WeightGoal.lose => pace < 0 ? pace : -.5,
+                  WeightGoal.maintain => 0,
+                  WeightGoal.gain => pace > 0 ? pace : .25,
+                });
+              },
             ),
-            if (value != 0) ...[
-              const SizedBox(height: 12),
-              DropdownButtonFormField<double>(
-                key: ValueKey('weekly-pace:${value < 0 ? 'loss' : 'gain'}'),
-                initialValue: value,
-                isExpanded: true,
+            if (goalSelected && pace != 0) ...[
+              const SizedBox(height: 18),
+              AppSelectField<double>(
+                key: ValueKey('weekly-pace:${pace < 0 ? 'loss' : 'gain'}'),
+                lang: lang,
+                initialValue: pace,
                 decoration: InputDecoration(
-                  labelText: t(
-                    'Desired weekly pace',
-                    'Kívánt heti ütem',
-                    'Ritmul săptămânal dorit',
-                  ),
+                  labelText: t('Weekly pace', 'Heti ütem', 'Ritm săptămânal'),
                 ),
                 items: [
-                  for (final pace in paces)
+                  for (final amount in paces)
                     DropdownMenuItem(
-                      value: pace,
+                      value: amount,
                       child: Text(
-                        label(pace),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
+                        '${_amount(amount)} ${t('kg / week', 'kg / hét', 'kg / săptămână')}',
                       ),
                     ),
                 ],
                 onChanged: onChanged == null
                     ? null
-                    : (pace) => onChanged!(pace!),
+                    : (next) {
+                  if (next != null) onChanged!(next);
+                },
               ),
             ],
-            const SizedBox(height: 10),
+            const SizedBox(height: 14),
             Text(
-              value == 0
+              !goalSelected
                   ? t(
-                'The app aims to keep your current weight stable.',
-                'Az app a jelenlegi testsúlyod megtartásához számol napi keretet.',
-                'Aplicația calculează o țintă zilnică pentru menținerea greutății actuale.',
+                'Choose whether to lose, maintain or gain weight.',
+                'Válaszd ki, hogy fogyni, szinten tartani vagy gyarapodni szeretnél.',
+                'Alege dacă dorești să slăbești, să menții sau să crești în greutate.',
+              )
+                  : pace == 0
+                  ? t(
+                'Your daily target is calculated to maintain your current weight.',
+                'A napi keret a jelenlegi testsúlyod megtartásához igazodik.',
+                'Ținta zilnică este calculată pentru menținerea greutății actuale.',
+              )
+                  : pace < 0
+                  ? t(
+                'Lose about ${_amount(pace)} kg per week.',
+                'Heti ${_amount(pace)} kg fogyás.',
+                'Slăbire cu aproximativ ${_amount(pace)} kg pe săptămână.',
               )
                   : t(
-                'This means about ${_amount(value)} kg ${value < 0 ? 'less' : 'more'} over 7 days, or ${_amount(value * 4)} kg over 4 weeks. It is not your total weight goal.',
-                'Ez 7 nap alatt körülbelül ${_amount(value)} kg ${value < 0 ? 'mínuszt' : 'pluszt'} jelent, 4 hét alatt ${_amount(value * 4)} kg-ot. Ez a heti változás, nem a teljes célsúly.',
-                'Înseamnă aproximativ ${_amount(value)} kg ${value < 0 ? 'în minus' : 'în plus'} în 7 zile, adică ${_amount(value * 4)} kg în 4 săptămâni. Este ritmul săptămânal, nu greutatea țintă totală.',
+                'Gain about ${_amount(pace)} kg per week.',
+                'Heti ${_amount(pace)} kg gyarapodás.',
+                'Creștere cu aproximativ ${_amount(pace)} kg pe săptămână.',
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              t(
-                'This is a requested pace, not a promise. Calorie limits can produce a slower estimate; the preview shows the applied pace.',
-                'Ez kívánt ütem, nem garantált eredmény. A kalóriakorlátok miatt az alkalmazott becslés lassabb lehet; ezt a célok előnézete mutatja.',
-                'Este ritmul dorit, nu o garanție. Limitele calorice pot duce la o estimare mai lentă; previzualizarea arată ritmul aplicat.',
+            if (goalSelected && pace != 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                t(
+                  'This is your requested pace. The target preview shows the estimate after calorie limits.',
+                  'Ez a kért ütem. A célok előnézete a kalóriakorlátok utáni becslést mutatja.',
+                  'Acesta este ritmul dorit. Previzualizarea arată estimarea după aplicarea limitelor calorice.',
+                ),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            ],
           ],
         ),
       ),

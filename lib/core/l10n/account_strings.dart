@@ -4,6 +4,48 @@ String accountText(String lang, String en, String hu, String ro) => lang == 'hu'
     ? ro
     : en;
 String accountMessage(String lang, String code) => switch (code) {
+  'connection_timeout' => accountText(
+    lang,
+    'The server did not respond in time. Try again shortly.',
+    'A szerver nem válaszolt időben. Próbáld újra rövidesen.',
+    'Serverul nu a răspuns la timp. Încearcă din nou în curând.',
+  ),
+  'mail_delivery_restricted' => accountText(
+    lang,
+    'The server is not allowed to send email to this address. The project owner must check SMTP settings.',
+    'A szerver nem küldhet megerősítő levelet erre a címre. A projekt tulajdonosának ellenőriznie kell az SMTP-beállításokat.',
+    'Serverul nu poate trimite e-mail la această adresă. Proprietarul proiectului trebuie să verifice setările SMTP.',
+  ),
+  'invalid_email' => accountText(
+    lang,
+    'This email address was rejected. Check it and try again.',
+    'A szerver elutasította ezt az e-mail-címet. Ellenőrizd a címet.',
+    'Adresa de e-mail a fost respinsă. Verifică adresa.',
+  ),
+  'invalid_details' => accountText(
+    lang,
+    'The server rejected the submitted details. Check the email and password requirements.',
+    'A szerver elutasította a megadott adatokat. Ellenőrizd az e-mail-címet és a jelszókövetelményeket.',
+    'Serverul a respins datele. Verifică adresa și cerințele parolei.',
+  ),
+  'captcha_required' => accountText(
+    lang,
+    'The server requires a CAPTCHA that this sign-in screen cannot complete. The project owner must check CAPTCHA configuration.',
+    'A szerver CAPTCHA-ellenőrzést kér, amely ezen a képernyőn nincs beállítva. A projekt tulajdonosának ellenőriznie kell a CAPTCHA-konfigurációt.',
+    'Serverul cere CAPTCHA, care nu este configurat pe acest ecran. Proprietarul trebuie să verifice setările CAPTCHA.',
+  ),
+  'configuration_error' => accountText(
+    lang,
+    'The authentication configuration was rejected. Check the project URL and public app key.',
+    'A szerver elutasította a hitelesítési konfigurációt. Ellenőrizni kell a projekt URL-jét és a nyilvános alkalmazáskulcsot.',
+    'Configurația de autentificare a fost respinsă. Verifică URL-ul proiectului și cheia publică.',
+  ),
+  'server_error' => accountText(
+    lang,
+    'The account server returned an error. The project owner needs to check the authentication logs.',
+    'A fiókszerver hibát jelzett. A projekt tulajdonosának meg kell néznie a hitelesítési naplót.',
+    'Serverul conturilor a returnat o eroare. Proprietarul trebuie să verifice jurnalele de autentificare.',
+  ),
   'confirmation_invalid' => accountText(
     lang,
     'The code is incorrect or expired. Request a new email.',
@@ -18,9 +60,9 @@ String accountMessage(String lang, String code) => switch (code) {
   ),
   'confirmation_sent' => accountText(
     lang,
-    'Check your email and confirm the account, then sign in here. No session exists until confirmation. Check spam too.',
-    'Nézd meg az e-mailjeidet, erősítsd meg a fiókot, majd itt jelentkezz be. A megerősítésig még nem vagy belépve. A spam mappát is ellenőrizd.',
-    'Verifică e-mailul, confirmă contul, apoi autentifică-te aici. Până la confirmare nu ești autentificat. Verifică și spamul.',
+    'Confirmation email requested. Check your inbox and spam folder.',
+    'Megerősítő e-mailt kértünk. Nézd meg a beérkezett leveleket és a spam mappát.',
+    'Am solicitat e-mailul de confirmare. Verifică mesajele primite și folderul spam.',
   ),
   'invalid_credentials' => accountText(
     lang,
@@ -75,6 +117,12 @@ String accountMessage(String lang, String code) => switch (code) {
     'You are signed in, but cloud data could not be loaded. Local data remains available.',
     'Be vagy jelentkezve, de a felhőadatokat nem sikerült betölteni. A helyi adatok elérhetők.',
     'Ești autentificat, dar datele din cloud nu au putut fi încărcate. Datele locale rămân disponibile.',
+  ),
+  'cloud_loaded' => accountText(
+    lang,
+    'Cloud data loaded.',
+    'Felhőadatok betöltve.',
+    'Datele din cloud au fost încărcate.',
   ),
   _ => accountText(
     lang,
