@@ -8,6 +8,8 @@ import '../../core/l10n/app_strings.dart';
 import '../auth/account_panel.dart';
 import 'widgets/profile_settings_form.dart';
 import 'widgets/nutrition_summary.dart';
+import 'daily_targets_screen.dart';
+import '../../data/local/auth_providers.dart';
 import '../../data/local/app_providers.dart';
 import '../../data/models/models.dart';
 import "../tracker/widgets/weight_chart.dart";
@@ -47,6 +49,22 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ref.read(profileProvider.notifier).setLanguage(s.first),
           ),
           const SizedBox(height: 12),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.account_circle_outlined),
+            title: Text(
+              ref.watch(currentAccountProvider)?.email ??
+                  _tr(
+                    lang,
+                    'Guest profile on this device',
+                    'Vendégprofil ezen a készüléken',
+                    'Profil de invitat pe acest dispozitiv',
+                  ),
+            ),
+            subtitle: Text(
+              _tr(lang, 'Active profile', 'Aktív profil', 'Profil activ'),
+            ),
+          ),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -91,6 +109,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             profile: profile,
             onEditGoal: () =>
                 _editBodyStats(context, profile, suggestGoal: true),
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.tune),
+            label: Text(
+              _tr(
+                lang,
+                'Edit daily calories and macros',
+                'Napi kalória- és makrócélok',
+                'Editează caloriile și macronutrienții zilnici',
+              ),
+            ),
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const DailyTargetsScreen()),
+            ),
           ),
           const SizedBox(height: 12),
           Card(

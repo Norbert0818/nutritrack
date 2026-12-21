@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import '../../../data/models/models.dart';
 import '../../../core/utils/macro_calc.dart';
 import '../../../core/utils/profile_targets.dart';
+import '../../../core/utils/goal_schedule.dart';
 
 class NutritionSummary extends StatelessWidget {
   final UserProfile profile;
@@ -58,11 +59,12 @@ class NutritionSummary extends StatelessWidget {
     final equation = isKatch ? 'Katch–McArdle' : 'Mifflin–St Jeor';
     final delta = calc.dailyDeficitKcal;
     final inactiveTarget =
-        profile.paceKgPerWeek == 0 &&
+        !profile.useManualTargets &&
+            profile.paceKgPerWeek == 0 &&
             profile.targetWeightKg != null &&
             (profile.targetWeightKg! - profile.weightKg).abs() > .1;
     final paceLimited = calc.adjustments.any(
-          (reason) => reason != 'protein_reference_unmet',
+          (reason) => !reason.startsWith('protein_'),
     );
     return Card(
       child: Padding(
@@ -71,7 +73,13 @@ class NutritionSummary extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              profile.paceKgPerWeek < 0
+              profile.useManualTargets
+                  ? t(
+                'My daily targets',
+                'Saját napi célok',
+                'Obiectivele mele zilnice',
+              )
+                  : profile.paceKgPerWeek < 0
                   ? t('Goal: lose weight', 'Cél: fogyás', 'Obiectiv: slăbire')
                   : profile.paceKgPerWeek > 0
                   ? t(
@@ -144,6 +152,23 @@ class NutritionSummary extends StatelessWidget {
                     '${t('Carbs', 'Szénhidrát', 'Carbohidrați')}: ${calc.carbs} g • '
                     '${t('Fat', 'Zsír', 'Grăsimi')}: ${calc.fat} g',
               ),
+              const SizedBox(height: 8),
+              Text(
+                profile.useManualTargets
+                    ? t(
+                  'Saved grams • calories calculated from 4/4/9 kcal per gram',
+                  'Mentett grammok • energia 4/4/9 kcal/gramm alapján',
+                  'Grame salvate • energie calculată cu 4/4/9 kcal pe gram',
+                )
+                    : profile.macroStyle == 'protein_focus'
+                    ? '${t('Protein planning target', 'Tervezett fehérjecél', 'Țintă de proteine')}: ${profile.proteinPerKg.toStringAsFixed(1)} g/kg × ${profile.weightKg.toStringAsFixed(1)} kg'
+                    : t(
+                  'Balanced macro allocation',
+                  'Kiegyensúlyozott makrófelosztás',
+                  'Distribuție echilibrată a macronutrienților',
+                ),
+                style: const TextStyle(color: NutriColors.muted),
+              ),
               const Divider(height: 24),
             ],
             Text(
@@ -167,6 +192,33 @@ class NutritionSummary extends StatelessWidget {
                 '${t('Per week', 'Hetente', 'Pe săptămână')}: ${(calc.maintenanceKcal * 7).round()} kcal',
               ),
             const SizedBox(height: 6),
+            if (profile.useManualTargets) ...[
+              Text(
+                t(
+                  'The manual intake overrides the calculated food target. The BMR and maintenance estimates stay based on your profile.',
+                  'A saját keret felülírja a számított étrendi célt. A BMR és a szintentartó becslés továbbra is a profilodból készül.',
+                  'Aportul manual înlocuiește ținta alimentară calculată. BMR și necesarul pentru menținere rămân calculate din profil.',
+                ),
+              ),
+              Text(
+                '${t('Approximate weekly change at this intake', 'Becsült heti változás ezzel a kerettel', 'Schimbare săptămânală aproximativă la acest aport')}: ${calc.effectivePaceKgPerWeek.toStringAsFixed(2)} kg',
+              ),
+              if (!compact && calc.estimatedGoalDate != null)
+                Text(
+                  '${t('Indicative goal date', 'Tájékoztató céldátum', 'Dată orientativă')}: ${DateFormat('yyyy-MM-dd').format(calc.estimatedGoalDate!)}',
+                ),
+              if (profile.targetWeightKg != null &&
+                  (profile.targetWeightKg! - profile.weightKg) *
+                      calc.effectivePaceKgPerWeek <=
+                      0)
+                Text(
+                  t(
+                    'This intake does not move toward the saved target weight.',
+                    'Ez a keret nem a mentett célsúly irányába visz.',
+                    'Acest aport nu conduce spre greutatea țintă salvată.',
+                  ),
+                ),
+            ],
             Text(
               delta.abs() <= .5
                   ? t(
@@ -176,6 +228,56 @@ class NutritionSummary extends StatelessWidget {
               )
                   : '${delta > 0 ? t('Daily deficit', 'Napi deficit', 'Deficit zilnic') : t('Daily surplus', 'Napi többlet', 'Surplus zilnic')}: ${delta.abs().round()} kcal',
             ),
+            if (!profile.useManualTargets &&
+                profile.requestedGoalDate != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                '${t('Desired goal date', 'Kívánt céldátum', 'Data țintă dorită')}: ${profile.requestedGoalDate}',
+                key: const Key('requested-goal-date'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              if (profile.requestedGoalPace != null)
+                Text(
+                  '${t('Pace required by that date', 'Ehhez szükséges ütem', 'Ritm necesar pentru această dată')}: ${profile.requestedGoalPace!.toStringAsFixed(2)} kg / ${t('week', 'hét', 'săptămână')}',
+                ),
+              if (DateTime.tryParse(profile.requestedGoalDate!)
+              case final requested?) ...[
+                if (GoalSchedule.calendarDay(
+                  requested,
+                ).isBefore(GoalSchedule.calendarDay(DateTime.now())))
+                  Text(
+                    t(
+                      'The desired date has passed. Review your goal.',
+                      'A kívánt időpont elmúlt. Ellenőrizd a célodat.',
+                      'Data dorită a trecut. Verifică obiectivul.',
+                    ),
+                    style: const TextStyle(color: NutriColors.primary),
+                  )
+                else if (calc.estimatedGoalDate != null &&
+                    GoalSchedule.calendarDay(calc.estimatedGoalDate!).isAfter(
+                      GoalSchedule.calendarDay(
+                        requested,
+                      ).add(const Duration(days: 1)),
+                    ))
+                  Text(
+                    t(
+                      'That date needs a faster pace than the applied calorie limits allow. The later estimate below reflects the actual budget.',
+                      'Ehhez az időponthoz a kalóriakorlátoknál gyorsabb ütem kellene. Lent a tényleges kerethez tartozó későbbi becslés látszik.',
+                      'Această dată necesită un ritm mai rapid decât permit limitele calorice. Estimarea ulterioară de mai jos reflectă bugetul aplicat.',
+                    ),
+                    key: const Key('goal-date-limited'),
+                    style: const TextStyle(color: NutriColors.primary),
+                  ),
+              ],
+              Text(
+                t(
+                  'Planning estimate; weight loss adapts over time.',
+                  'Tervezési becslés; a fogyás üteme idővel változhat.',
+                  'Estimare de planificare; ritmul se poate schimba în timp.',
+                ),
+                style: const TextStyle(color: NutriColors.muted),
+              ),
+            ],
             if (!compact && profile.targetWeightKg == null)
               Text(
                 t(
@@ -184,7 +286,7 @@ class NutritionSummary extends StatelessWidget {
                   'Nu este setată o greutate țintă; nu se estimează o dată țintă.',
                 ),
               ),
-            if (profile.paceKgPerWeek != 0) ...[
+            if (!profile.useManualTargets && profile.paceKgPerWeek != 0) ...[
               Text(
                 '${t('Requested pace', 'Kért ütem', 'Ritm cerut')}: ${profile.paceKgPerWeek.toStringAsFixed(2)} kg / ${t('week', 'hét', 'săptămână')}',
               ),
@@ -227,6 +329,15 @@ class NutritionSummary extends StatelessWidget {
                   'Ebben a keretben a kiegyensúlyozott felosztás nem fedezi a fehérje-referenciaértéket.',
                   'Acest obiectiv nu acoperă referința de proteine în distribuția echilibrată.',
                 ),
+              ),
+            if (calc.adjustments.contains('protein_target_limited'))
+              Text(
+                t(
+                  'The chosen protein amount was limited to fit 35% of the calorie budget.',
+                  'A választott fehérjemennyiséget az app a kalóriakeret 35%-ára korlátozta.',
+                  'Cantitatea de proteine aleasă a fost limitată la 35% din bugetul caloric.',
+                ),
+                style: const TextStyle(color: NutriColors.primary),
               ),
             if (!compact) ...[
               ExpansionTile(

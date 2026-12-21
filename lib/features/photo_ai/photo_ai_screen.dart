@@ -1,3 +1,4 @@
+import 'external_ai_screen.dart';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import '../../core/l10n/photo_strings.dart';
 import '../../core/ui/motion.dart';
 import '../../data/local/app_providers.dart';
 import '../../data/local/auth_providers.dart';
+import '../../data/local/photo_usage_provider.dart';
 import '../../data/models/models.dart';
 import '../../data/models/meal_analysis.dart';
 import '../../data/services/photo_ai_service.dart';
@@ -17,6 +19,7 @@ import '../../data/services/meal_camera.dart';
 import '../auth/auth_screen.dart';
 import 'capture_meal_screen.dart';
 import 'meal_analysis_editor.dart';
+import 'photo_ai_usage_card.dart';
 
 final mealGalleryPickerProvider = Provider<Future<MealPhoto?> Function()>(
       (ref) => () async {
@@ -56,7 +59,8 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
   String _plate = 'medium';
   String? _analysisDate, _analysisOwner;
   bool _loading = false;
-  String? _error;
+  bool _checkingConnection = false;
+  String? _error, _errorReference, _connectionNotice;
   int _operation = 0;
   @override
   void dispose() {
@@ -73,12 +77,15 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
     _analysisDate = null;
     _analysisOwner = null;
     _error = null;
+    _errorReference = null;
+    _connectionNotice = null;
+    _checkingConnection = false;
     _hint.clear();
   }
 
   Future<void> _pick(bool camera) async {
     final owner = ref.read(currentAccountProvider)?.id;
-    if (owner == null || _loading) return;
+    if (owner == null || _loading || _checkingConnection) return;
     final lang = ref.read(profileProvider).lang, operation = ++_operation;
     setState(() => _loading = true);
     try {
@@ -96,6 +103,7 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
           _photo = photo;
           _result = null;
           _error = null;
+          _errorReference = null;
           _analysisDate = null;
           _analysisOwner = null;
         });
@@ -117,6 +125,8 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _errorReference = null;
+      _connectionNotice = null;
       _result = null;
       _analysisDate = widget.date ?? ref.read(selectedDateProvider);
       _analysisOwner = owner;
@@ -145,12 +155,51 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
       }
     } on PhotoAiFailure catch (error) {
       if (mounted && operation == _operation)
-        setState(() => _error = error.code);
+        setState(() {
+          _error = error.code;
+          _errorReference = error.reference;
+        });
     } catch (_) {
       if (mounted && operation == _operation)
         setState(() => _error = 'analysis_failed');
     } finally {
-      if (mounted && operation == _operation) setState(() => _loading = false);
+      if (mounted && operation == _operation) {
+        setState(() => _loading = false);
+        ref.invalidate(photoAiUsageProvider);
+      }
+    }
+  }
+
+  Future<void> _checkConnection() async {
+    if (_checkingConnection || _loading) return;
+    final owner = ref.read(currentAccountProvider)?.id;
+    if (owner == null) return;
+    final operation = _operation;
+    setState(() {
+      _checkingConnection = true;
+      _error = null;
+      _errorReference = null;
+      _connectionNotice = null;
+    });
+    try {
+      await ref.read(photoAiServiceProvider).checkConnection();
+      if (mounted &&
+          operation == _operation &&
+          ref.read(currentAccountProvider)?.id == owner) {
+        setState(() => _connectionNotice = 'connection_ok');
+      }
+    } on PhotoAiFailure catch (error) {
+      if (mounted &&
+          operation == _operation &&
+          ref.read(currentAccountProvider)?.id == owner) {
+        setState(() {
+          _error = error.code;
+          _errorReference = error.reference;
+        });
+      }
+    } finally {
+      if (mounted && operation == _operation)
+        setState(() => _checkingConnection = false);
     }
   }
 
@@ -159,6 +208,9 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
     final lang = ref.watch(profileProvider).lang,
         account = ref.watch(currentAccountProvider);
     final selectedDate = ref.watch(selectedDateProvider);
+    final usage = account == null
+        ? null
+        : ref.watch(photoAiUsageProvider).asData?.value;
     final String date = widget.date ?? _analysisDate ?? selectedDate;
     String t(String en, String hu, String ro) => accountText(lang, en, hu, ro);
     ref.listen<String?>(currentAccountProvider.select((value) => value?.id), (
@@ -168,7 +220,34 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
       if (old != next && mounted) setState(_clear);
     });
     return Scaffold(
-      appBar: AppBar(title: Text(AppStrings.t(lang, 'tab_photo_ai'))),
+      appBar: AppBar(
+        title: Text(AppStrings.t(lang, 'tab_photo_ai')),
+        actions: [
+          IconButton(
+            key: const Key('photo-external-ai'),
+            tooltip: t(
+              'Use my own AI chat',
+              'Saját AI-csevegés',
+              'Propriul chat AI',
+            ),
+            icon: const Icon(Icons.open_in_new_rounded),
+            onPressed: () async {
+              final saved = await Navigator.push<bool>(
+                context,
+                AppPageRoute(
+                  builder: (_) => ExternalAiScreen(
+                    date: date,
+                    initialSlot: widget.initialSlot,
+                    replacing: widget.replacing,
+                  ),
+                ),
+              );
+              if (saved == true && mounted && widget.closeAfterSave)
+                Navigator.pop(context, true);
+            },
+          ),
+        ],
+      ),
       body: account == null
           ? Center(
         child: Padding(
@@ -208,6 +287,8 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const PhotoAiUsageCard(compact: true),
+            const SizedBox(height: 20),
             Text(
               t(
                 'Photograph your meal',
@@ -231,13 +312,17 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
               children: [
                 FilledButton.icon(
                   key: const Key('photo-camera'),
-                  onPressed: _loading ? null : () => _pick(true),
+                  onPressed: _loading || _checkingConnection
+                      ? null
+                      : () => _pick(true),
                   icon: const Icon(Icons.camera_alt),
                   label: Text(AppStrings.t(lang, 'take_photo')),
                 ),
                 OutlinedButton.icon(
                   key: const Key('photo-gallery'),
-                  onPressed: _loading ? null : () => _pick(false),
+                  onPressed: _loading || _checkingConnection
+                      ? null
+                      : () => _pick(false),
                   icon: const Icon(Icons.photo_library),
                   label: Text(AppStrings.t(lang, 'pick_gallery')),
                 ),
@@ -284,7 +369,13 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
             ),
             FilledButton(
               key: const Key('analyze-photo'),
-              onPressed: _photo == null || _loading ? null : _analyze,
+              onPressed:
+              _photo == null ||
+                  _loading ||
+                  _checkingConnection ||
+                  usage?.allowed != true
+                  ? null
+                  : _analyze,
               child: Text(
                 _loading
                     ? t(
@@ -305,6 +396,29 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
                   ),
                 ),
               ),
+            if (_errorReference != null)
+              SelectableText(
+                '${t('Reference', 'Hibakód', 'Referință')}: $_errorReference',
+                key: const Key('photo-ai-error-reference'),
+              ),
+            OutlinedButton.icon(
+              key: const Key('check-ai-server'),
+              onPressed: _loading || _checkingConnection
+                  ? null
+                  : _checkConnection,
+              icon: const Icon(Icons.network_check),
+              label: Text(
+                _checkingConnection
+                    ? t('Checking…', 'Ellenőrzés…', 'Se verifică…')
+                    : t(
+                  'Check AI server',
+                  'AI-szerver ellenőrzése',
+                  'Verifică serverul AI',
+                ),
+              ),
+            ),
+            if (_connectionNotice != null)
+              Text(photoMessage(lang, _connectionNotice!)),
             if (_result != null)
               AppReveal(
                 child: MealAnalysisEditor(

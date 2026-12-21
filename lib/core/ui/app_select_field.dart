@@ -210,95 +210,98 @@ class _ChoiceSheet<T> extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(
-      maxHeight: MediaQuery.sizeOf(context).height * .8,
-      maxWidth: 560,
-    ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 8, 12),
-          child: Row(
-            children: [
-              Expanded(
-                child: DefaultTextStyle.merge(
-                  style: Theme.of(context).textTheme.titleLarge,
-                  child: label,
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .8,
+        maxWidth: 560,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 8, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: DefaultTextStyle.merge(
+                    style: Theme.of(context).textTheme.titleLarge,
+                    child: label,
+                  ),
                 ),
-              ),
-              IconButton(
-                key: const Key('close-selection'),
-                tooltip: accountText(lang, 'Close', 'Bezárás', 'Închide'),
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ],
+                IconButton(
+                  key: const Key('close-selection'),
+                  tooltip: accountText(lang, 'Close', 'Bezárás', 'Închide'),
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
           ),
-        ),
-        Flexible(
-          child: ListView.separated(
-            key: const Key('selection-options'),
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-            itemCount: items.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final item = items[index], active = item.value == selected;
-              return Semantics(
-                selected: active,
-                checked: active,
-                inMutuallyExclusiveGroup: true,
-                enabled: item.enabled,
-                child: Material(
-                  color: active
-                      ? NutriColors.primary.withValues(alpha: .12)
-                      : NutriColors.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  child: InkWell(
-                    key: ValueKey('selection-option:${item.value}'),
+          Flexible(
+            child: ListView.separated(
+              key: const Key('selection-options'),
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 8),
+              itemBuilder: (context, index) {
+                final item = items[index], active = item.value == selected;
+                return Semantics(
+                  selected: active,
+                  checked: active,
+                  inMutuallyExclusiveGroup: true,
+                  enabled: item.enabled,
+                  child: Material(
+                    color: active
+                        ? NutriColors.primary.withValues(alpha: .12)
+                        : NutriColors.surface,
                     borderRadius: BorderRadius.circular(16),
-                    onTap: item.enabled
-                        ? () => Navigator.pop(context, item.value)
-                        : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 18,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: DefaultTextStyle.merge(
-                              style: TextStyle(
-                                color: item.enabled
-                                    ? NutriColors.foreground
-                                    : NutriColors.muted,
+                    child: InkWell(
+                      key: ValueKey('selection-option:${item.value}'),
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: item.enabled
+                          ? () => Navigator.pop(context, item.value)
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 18,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: DefaultTextStyle.merge(
+                                style: TextStyle(
+                                  color: item.enabled
+                                      ? NutriColors.foreground
+                                      : NutriColors.muted,
+                                ),
+                                child: _choiceLabel(item.child),
                               ),
-                              child: _choiceLabel(item.child),
                             ),
-                          ),
-                          const SizedBox(width: 16),
-                          Icon(
-                            active
-                                ? Icons.radio_button_checked
-                                : Icons.radio_button_off,
-                            color: active
-                                ? NutriColors.primary
-                                : NutriColors.muted,
-                            size: 22,
-                          ),
-                        ],
+                            const SizedBox(width: 16),
+                            Icon(
+                              active
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_off,
+                              color: active
+                                  ? NutriColors.primary
+                                  : NutriColors.muted,
+                              size: 22,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }

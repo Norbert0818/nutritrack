@@ -15,9 +15,15 @@ class HiveCache {
   dynamic _get(String key) => _box.get('$scope:$key');
   Future<void> _put(String key, dynamic value) =>
       _box.put('$scope:$key', value);
-  bool get hasSavedProfile => _get('profile') != null;
+  bool get hasSavedProfile =>
+      _get('profile') != null &&
+          (accountId == null || _get('profile_owner_id') == accountId);
   bool get onboardingComplete =>
       _get('onboarding_done') == true && hasSavedProfile;
+  bool get hasUnverifiedProfile =>
+      accountId != null &&
+          _get('profile') != null &&
+          _get('profile_owner_id') != accountId;
   Future<void> setOnboardingComplete(bool value) =>
       _put('onboarding_done', value);
   bool get hasLegacyProfile => _box.get('profile') != null;
@@ -46,16 +52,23 @@ class HiveCache {
 
   // Language is a device preference, independent of account nutrition data.
   String? loadAppLanguage() => _box.get('app_language_v1') as String?;
-  Future<void> saveAppLanguage(String lang) => _box.put('app_language_v1', lang);
+  Future<void> saveAppLanguage(String lang) =>
+      _box.put('app_language_v1', lang);
 
   UserProfile loadProfile() {
+    // Older, unverified caches stay on disk but are not assigned to a user.
+    // Signed-in accounts reload their own profile through the owner-checked API.
+    if (!hasSavedProfile) return const UserProfile();
     final raw = _get('profile') as String?;
     if (raw == null) return const UserProfile();
     return UserProfile.fromJson(jsonDecode(raw) as Map<String, dynamic>);
   }
 
   Future<void> saveProfile(UserProfile profile) async {
-    await _put('profile', jsonEncode(profile.toJson()));
+    await _box.putAll({
+      '$scope:profile': jsonEncode(profile.toJson()),
+      if (accountId != null) '$scope:profile_owner_id': accountId,
+    });
   }
 
   Set<String> loadFavoriteIds() {

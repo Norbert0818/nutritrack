@@ -1,3 +1,5 @@
+import 'package:app_links/app_links.dart';
+import 'features/photo_ai/external_meal_link_bridge.dart';
 import 'core/l10n/account_strings.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +13,7 @@ import 'core/ui/app_theme.dart';
 import 'core/config/app_config.dart';
 import 'data/local/auth_providers.dart';
 import 'data/local/app_providers.dart';
+import 'data/services/sync_service.dart';
 import 'features/onboarding/onboarding_screen.dart';
 import 'features/photo_ai/photo_ai_screen.dart';
 import 'features/planner/kitchen_screen.dart';
@@ -22,6 +25,14 @@ final appNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  AppLinks(); // Instantiate before asynchronous app initialization.
+
+  try {
+    await AppConfig.load();
+  } on AppConfigurationException catch (error) {
+    runApp(_ConfigurationProblemApp(code: error.code));
+    return;
+  }
 
   await Hive.initFlutter();
   await Hive.openBox('nutritrack_cache');
@@ -33,6 +44,94 @@ Future<void> main() async {
   );
 
   runApp(const ProviderScope(child: NutriTrackApp()));
+}
+
+/// Configuration problems get an explanation before any account request.
+class _ConfigurationProblemApp extends StatelessWidget {
+  final String code;
+  const _ConfigurationProblemApp({required this.code});
+
+  @override
+  Widget build(BuildContext context) {
+    final deviceLanguage =
+        WidgetsBinding.instance.platformDispatcher.locale.languageCode;
+    final lang = ['hu', 'ro', 'en'].contains(deviceLanguage)
+        ? deviceLanguage
+        : 'en';
+    String t(String en, String hu, String ro) => accountText(lang, en, hu, ro);
+    final detail = switch (code) {
+      'missing_supabase_url' || 'invalid_supabase_url' => t(
+        'Check SUPABASE_URL: use the plain HTTPS project address.',
+        'Ellenőrizd a SUPABASE_URL sort: a projekt sima HTTPS-címe szükséges.',
+        'Verifică SUPABASE_URL: folosește adresa HTTPS simplă a proiectului.',
+      ),
+      'missing_publishable_key' || 'invalid_publishable_key' => t(
+        'Check SUPABASE_PUBLISHABLE_KEY: use the project’s public app key.',
+        'Ellenőrizd a SUPABASE_PUBLISHABLE_KEY sort: a projekt publikus alkalmazáskulcsa szükséges.',
+        'Verifică SUPABASE_PUBLISHABLE_KEY: folosește cheia publică a proiectului.',
+      ),
+      _ => t(
+        'The configuration asset is missing or could not be loaded. Include it under flutter → assets in pubspec.yaml.',
+        'A beállításfájl hiányzik vagy nem tölthető be. A pubspec.yaml flutter → assets listájában is szerepelnie kell.',
+        'Fișierul de configurare lipsește sau nu poate fi încărcat. Include-l în lista flutter → assets din pubspec.yaml.',
+      ),
+    };
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: NutriTheme.dark,
+      locale: Locale(lang),
+      supportedLocales: const [Locale('hu'), Locale('ro'), Locale('en')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Icon(Icons.settings_outlined, size: 44),
+                    const SizedBox(height: 20),
+                    Text(
+                      t(
+                        'App setup required',
+                        'Az app beállítása hiányos',
+                        'Configurarea aplicației este incompletă',
+                      ),
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(detail),
+                    const SizedBox(height: 12),
+                    const SelectableText(AppConfig.assetPath),
+                    const SizedBox(height: 16),
+                    Text(
+                      t(
+                        'After correcting the app configuration, rebuild and restart the app.',
+                        'A beállítás javítása után fordítsd újra és indítsd újra az appot.',
+                        'După corectarea configurării, reconstruiește și repornește aplicația.',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SelectableText(
+                      'AppConfig: $code',
+                      style: const TextStyle(color: NutriColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class NutriTrackApp extends ConsumerWidget {
@@ -52,9 +151,18 @@ class NutriTrackApp extends ConsumerWidget {
       },
     );
     final language = ref.watch(profileProvider).lang;
+    final linksReady =
+        ref.watch(profileSetupProvider) &&
+            !ref.watch(accountBootstrapProvider).isLoading;
     return MaterialApp(
       navigatorKey: appNavigatorKey,
       title: 'NutriTrack',
+      initialRoute: '/',
+      builder: (context, child) => ExternalMealLinkBridge(
+        navigatorKey: appNavigatorKey,
+        enabled: linksReady,
+        child: child!,
+      ),
       locale: Locale(language),
       supportedLocales: const [Locale('hu'), Locale('ro'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -76,6 +184,60 @@ class _AppGate extends ConsumerWidget {
     final ready = ref.watch(profileSetupProvider);
     if (account != null && boot.isLoading)
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (account != null &&
+        boot.hasError &&
+        (boot.error is CloudOwnershipException ||
+            ref.watch(hiveCacheProvider).hasUnverifiedProfile)) {
+      final lang = ref.watch(appLanguageProvider);
+      String t(String en, String hu, String ro) =>
+          accountText(lang, en, hu, ro);
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.account_circle_outlined, size: 48),
+                  const SizedBox(height: 16),
+                  Text(
+                    account.email ??
+                        t('Active account', 'Aktív fiók', 'Cont activ'),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    boot.error is CloudOwnershipException
+                        ? accountMessage(lang, 'cloud_account_mismatch')
+                        : t(
+                      'Your previously saved profile could not be verified against this account. It is still stored. Connect and retry to load your own cloud profile.',
+                      'A korábban mentett profil nem ellenőrizhető ehhez a fiókhoz. Továbbra is tárolva van. Kapcsolódj, és töltsd be újra a saját felhőprofilodat.',
+                      'Profilul salvat anterior nu a putut fi verificat pentru acest cont. Rămâne stocat. Conectează-te și reîncearcă încărcarea profilului tău din cloud.',
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton(
+                    onPressed: () => ref.invalidate(accountBootstrapProvider),
+                    child: Text(
+                      t(
+                        'Retry loading my profile',
+                        'Saját profil újratöltése',
+                        'Reîncarcă profilul meu',
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        ref.read(authControllerProvider.notifier).signOut(),
+                    child: Text(t('Sign out', 'Kijelentkezés', 'Deconectare')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     if (!ready) {
       return OnboardingScreen(
         key: ValueKey('setup:${account?.id ?? 'guest'}'),

@@ -216,6 +216,14 @@ class UserProfile {
 
   /// Null means unknown: use Mifflin–St Jeor rather than guessing body fat.
   final double? bodyFatPercent;
+  final String macroStyle;
+  final double proteinPerKg;
+  final String? requestedGoalDate;
+  final double? requestedGoalPace;
+  final int? manualProtein, manualCarbs, manualFat;
+  final bool useManualTargets;
+  bool get hasManualTargets =>
+      manualProtein != null && manualCarbs != null && manualFat != null;
 
   const UserProfile({
     this.lang = 'hu',
@@ -235,6 +243,14 @@ class UserProfile {
     this.postmenopausal = false,
     this.waterGoalMl = 0,
     this.bodyFatPercent,
+    this.macroStyle = 'protein_focus',
+    this.proteinPerKg = 1.6,
+    this.requestedGoalDate,
+    this.requestedGoalPace,
+    this.manualProtein,
+    this.manualCarbs,
+    this.manualFat,
+    this.useManualTargets = false,
   });
 
   UserProfile copyWith({
@@ -257,6 +273,16 @@ class UserProfile {
     int? waterGoalMl,
     double? bodyFatPercent,
     bool clearBodyFat = false,
+    String? macroStyle,
+    double? proteinPerKg,
+    String? requestedGoalDate,
+    double? requestedGoalPace,
+    bool clearGoalSchedule = false,
+    int? manualProtein,
+    int? manualCarbs,
+    int? manualFat,
+    bool clearManualTargets = false,
+    bool? useManualTargets,
   }) => UserProfile(
     lang: lang ?? this.lang,
     heightCm: heightCm ?? this.heightCm,
@@ -277,6 +303,22 @@ class UserProfile {
     postmenopausal: postmenopausal ?? this.postmenopausal,
     waterGoalMl: waterGoalMl ?? this.waterGoalMl,
     bodyFatPercent: clearBodyFat ? null : bodyFatPercent ?? this.bodyFatPercent,
+    macroStyle: macroStyle ?? this.macroStyle,
+    proteinPerKg: proteinPerKg ?? this.proteinPerKg,
+    requestedGoalDate: clearGoalSchedule
+        ? null
+        : requestedGoalDate ?? this.requestedGoalDate,
+    requestedGoalPace: clearGoalSchedule
+        ? null
+        : requestedGoalPace ?? this.requestedGoalPace,
+    manualProtein: clearManualTargets
+        ? null
+        : manualProtein ?? this.manualProtein,
+    manualCarbs: clearManualTargets ? null : manualCarbs ?? this.manualCarbs,
+    manualFat: clearManualTargets ? null : manualFat ?? this.manualFat,
+    useManualTargets: clearManualTargets
+        ? false
+        : useManualTargets ?? this.useManualTargets,
   );
 
   factory UserProfile.fromJson(Map<String, dynamic> json) => UserProfile(
@@ -297,6 +339,14 @@ class UserProfile {
     postmenopausal: json['postmenopausal'] as bool? ?? false,
     waterGoalMl: json['water_goal_ml'] as int? ?? 0,
     bodyFatPercent: (json['body_fat_percent'] as num?)?.toDouble(),
+    macroStyle: json['macro_style'] as String? ?? 'protein_focus',
+    proteinPerKg: (json['protein_per_kg'] as num?)?.toDouble() ?? 1.6,
+    requestedGoalDate: json['requested_goal_date'] as String?,
+    requestedGoalPace: (json['requested_goal_pace'] as num?)?.toDouble(),
+    manualProtein: json['manual_protein'] as int?,
+    manualCarbs: json['manual_carbs'] as int?,
+    manualFat: json['manual_fat'] as int?,
+    useManualTargets: json['use_manual_targets'] as bool? ?? false,
   );
 
   Map<String, dynamic> toJson() => {
@@ -317,6 +367,14 @@ class UserProfile {
     'postmenopausal': postmenopausal,
     'water_goal_ml': waterGoalMl,
     'body_fat_percent': bodyFatPercent,
+    'macro_style': macroStyle,
+    'protein_per_kg': proteinPerKg,
+    'requested_goal_date': requestedGoalDate,
+    'requested_goal_pace': requestedGoalPace,
+    'manual_protein': manualProtein,
+    'manual_carbs': manualCarbs,
+    'manual_fat': manualFat,
+    'use_manual_targets': useManualTargets,
   };
 }
 
@@ -334,6 +392,12 @@ class DailyLogEntry {
   final double fat;
   final bool consumed;
 
+  /// Null means unknown; older entries never acquire an invented zero.
+  final double? fiber;
+
+  /// Immutable per-100g source snapshot and selected grams for food editing.
+  final Map<String, dynamic>? foodPortion;
+
   /// Grams in recipe ingredient order; old logs fall back to scaleFactor.
   final List<double>? ingredientGrams;
 
@@ -350,6 +414,8 @@ class DailyLogEntry {
     required this.carbs,
     required this.fat,
     this.consumed = false,
+    this.fiber,
+    this.foodPortion,
     this.ingredientGrams,
   });
 
@@ -361,6 +427,9 @@ class DailyLogEntry {
     double? carbs,
     double? fat,
     bool? consumed,
+    double? fiber,
+    bool clearFiber = false,
+    Map<String, dynamic>? foodPortion,
     String? source,
     String? recipeId,
     List<double>? ingredientGrams,
@@ -381,6 +450,8 @@ class DailyLogEntry {
     carbs: carbs ?? this.carbs,
     fat: fat ?? this.fat,
     consumed: consumed ?? this.consumed,
+    fiber: clearFiber ? null : fiber ?? this.fiber,
+    foodPortion: foodPortion ?? this.foodPortion,
     ingredientGrams:
     clearRecipe || (source != null && source != 'plan' && recipeId == null)
         ? null
@@ -403,6 +474,10 @@ class DailyLogEntry {
     carbs: (json['carbs'] as num).toDouble(),
     fat: (json['fat'] as num).toDouble(),
     consumed: json['consumed'] as bool? ?? false,
+    fiber: (json['fiber'] as num?)?.toDouble(),
+    foodPortion: json['food_portion'] is Map
+        ? Map<String, dynamic>.from(json['food_portion'])
+        : null,
     ingredientGrams: (json['ingredient_grams'] as List?)
         ?.map((value) => (value as num).toDouble())
         .toList(),
@@ -421,6 +496,8 @@ class DailyLogEntry {
     'carbs': carbs,
     'fat': fat,
     'consumed': consumed,
+    'fiber': fiber,
+    'food_portion': foodPortion,
     'ingredient_grams': ingredientGrams,
   };
 

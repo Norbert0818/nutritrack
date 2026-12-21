@@ -3,6 +3,17 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/auth_service.dart';
+import '../services/auth_connection_check.dart';
+import '../../core/config/app_config.dart';
+
+final authConnectionCheckerProvider = Provider<AuthConnectionChecker>((ref) {
+  final checker = AuthConnectionChecker(
+    projectUrl: AppConfig.supabaseUrl,
+    publicKey: AppConfig.supabasePublishableKey,
+  );
+  ref.onDispose(checker.close);
+  return checker;
+});
 
 final authServiceProvider = Provider<AuthService>(
       (ref) => AuthService(Supabase.instance.client),
@@ -26,6 +37,23 @@ class AuthController extends StateNotifier<AccountState> {
   final AuthService service;
   final Duration requestTimeout;
   int _operation = 0;
+  final Map<String, DateTime> _mailRetryAfter = {};
+
+  int mailRetrySeconds(String email) {
+    final deadline = _mailRetryAfter[email.trim().toLowerCase()];
+    if (deadline == null) return 0;
+    final millis = deadline.difference(DateTime.now().toUtc()).inMilliseconds;
+    return millis <= 0 ? 0 : (millis / 1000).ceil();
+  }
+
+  void _markMailRequest(String email) {
+    final now = DateTime.now().toUtc();
+    _mailRetryAfter.removeWhere((_, deadline) => !deadline.isAfter(now));
+    _mailRetryAfter[email.trim().toLowerCase()] = now.add(
+      const Duration(seconds: 60),
+    );
+  }
+
   late final StreamSubscription<AuthAccount?> _subscription;
   AuthController(
       this.service, {
@@ -49,11 +77,16 @@ class AuthController extends StateNotifier<AccountState> {
       },
       onError: (Object error) {
         if (mounted) {
+          // A background token-refresh failure must not cancel an in-flight
+          // signup/sign-in or hide its actual server response.
+          if (state.busy) return;
           _operation++;
           state = AccountState(
             account: service.currentAccount,
             error: authFailureCode(error),
             errorReference: authFailureReference(error),
+            confirmationEmail: state.confirmationEmail,
+            notice: state.notice,
           );
         }
       },
@@ -65,6 +98,15 @@ class AuthController extends StateNotifier<AccountState> {
     required bool signUp,
   }) async {
     if (state.busy) return;
+    if (signUp && mailRetrySeconds(email) > 0) {
+      state = AccountState(
+        account: state.account,
+        error: 'confirmation_wait',
+        confirmationEmail: state.confirmationEmail,
+      );
+      return;
+    }
+    if (signUp) _markMailRequest(email);
     final operation = ++_operation;
     state = AccountState(account: state.account, busy: true);
     try {
@@ -94,6 +136,15 @@ class AuthController extends StateNotifier<AccountState> {
 
   Future<void> resend(String email) async {
     if (state.busy) return;
+    if (mailRetrySeconds(email) > 0) {
+      state = AccountState(
+        account: state.account,
+        error: 'confirmation_wait',
+        confirmationEmail: email,
+      );
+      return;
+    }
+    _markMailRequest(email);
     final operation = ++_operation;
     state = AccountState(
       account: state.account,

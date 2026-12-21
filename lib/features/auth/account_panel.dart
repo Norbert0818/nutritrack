@@ -9,6 +9,7 @@ import '../../data/models/models.dart';
 import '../../data/models/custom_recipe.dart';
 import '../../data/services/sync_service.dart';
 import 'auth_screen.dart';
+import '../photo_ai/photo_ai_usage_card.dart';
 
 class AccountPanel extends ConsumerStatefulWidget {
   const AccountPanel({super.key});
@@ -58,6 +59,8 @@ class _AccountPanelState extends ConsumerState<AccountPanel> {
                 ),
               ),
             ] else ...[
+              const PhotoAiUsageCard(),
+              const SizedBox(height: 12),
               OutlinedButton.icon(
                 icon: const Icon(Icons.cloud_download_outlined),
                 label: Text(
@@ -151,6 +154,8 @@ class _AccountPanelState extends ConsumerState<AccountPanel> {
       ref.invalidate(waterIntakeProvider);
       ref.read(planVersionProvider.notifier).state++;
       setState(() => _message = 'cloud_loaded');
+    } on CloudOwnershipException {
+      if (mounted) setState(() => _message = 'cloud_account_mismatch');
     } catch (_) {
       if (mounted) setState(() => _message = 'cloud_failed');
     } finally {

@@ -94,8 +94,24 @@ class PortionPlanner {
     if (!base.kcal.isFinite || base.kcal <= 0 || target.kcal <= 0) {
       throw ArgumentError('Recipe and meal target must have positive energy.');
     }
+    final actualValues = [base.kcal, base.protein, base.carbs, base.fat];
+    final wantedValues = [
+      target.kcal,
+      target.protein,
+      target.carbs,
+      target.fat,
+    ];
+    const weights = [3.0, 1.0, .45, .45];
+    const floors = [100.0, 10.0, 15.0, 8.0];
+    double numerator = 0, denominator = 0;
+    for (var i = 0; i < actualValues.length; i++) {
+      final weight =
+          weights[i] / math.pow(math.max(wantedValues[i], floors[i]), 2);
+      numerator += weight * actualValues[i] * wantedValues[i];
+      denominator += weight * actualValues[i] * actualValues[i];
+    }
     final scale = _precise(
-      (target.kcal / base.kcal)
+      (numerator / denominator)
           .clamp(
         minRecipeScale /
             (recipe.customNutrition == null ? 1 : recipe.servings),
@@ -337,6 +353,37 @@ class MealPlanner {
         bestDay = day;
       }
     }
+    // Refine actual portions against the residual of the whole day. Whole-
+    // recipe nutrition keeps its fixed ratios; ingredient adjustments require
+    // documented per-100g values, as in fit(). Retained meals never change.
+    NutritionValues sumDay(List<PlannedMeal> day) => day.fold(
+      NutritionValues.zero,
+          (sum, meal) => sum + meal.portion.nutrition,
+    );
+    for (var pass = 0; pass < 4; pass++) {
+      var improved = false;
+      for (var i = 0; i < bestDay.length; i++) {
+        final others = sumDay([
+          for (var j = 0; j < bestDay.length; j++)
+            if (i != j) bestDay[j],
+        ]);
+        final residual = NutritionValues(
+          math.max(1, remaining.kcal - others.kcal),
+          math.max(0, remaining.protein - others.protein),
+          math.max(0, remaining.carbs - others.carbs),
+          math.max(0, remaining.fat - others.fat),
+        );
+        final fitted = PortionPlanner.fit(bestDay[i].portion.recipe, residual);
+        final before = PortionPlanner.score(sumDay(bestDay), remaining);
+        if (PortionPlanner.score(others + fitted.nutrition, remaining) + 1e-8 <
+            before) {
+          bestDay[i] = PlannedMeal(bestDay[i].slot, fitted);
+          improved = true;
+        }
+      }
+      if (!improved) break;
+    }
+    final actual = sumDay(bestDay);
     final plannedKcal = bestDay.fold<double>(
       0,
           (sum, meal) => sum + meal.portion.nutrition.kcal,
@@ -344,6 +391,13 @@ class MealPlanner {
     if ((plannedKcal - remainingKcal).abs() >
         math.max(50, remainingKcal * .08)) {
       issues.add('portion_limits');
+    }
+    if ([
+      (actual.protein, remaining.protein),
+      (actual.carbs, remaining.carbs),
+      (actual.fat, remaining.fat),
+    ].any((v) => (v.$1 - v.$2).abs() > math.max(5, v.$2 * .10))) {
+      issues.add('macro_limits');
     }
     return MealPlanResult(bestDay, List.unmodifiable(issues));
   }

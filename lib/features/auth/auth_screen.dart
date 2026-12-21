@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/ui/app_select_field.dart';
 import '../../core/l10n/account_strings.dart';
 import '../../data/local/app_providers.dart';
 import '../../data/local/auth_providers.dart';
+import 'auth_connection_panel.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key});
@@ -15,14 +17,31 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _form = GlobalKey<FormState>();
   final _email = TextEditingController(),
       _password = TextEditingController(),
-      _confirmation = TextEditingController(),
-      _code = TextEditingController();
+      _confirmation = TextEditingController();
   final _scroll = ScrollController();
   bool _signUp = false, _visible = false;
-  String? _localError;
+  Timer? _mailTicker;
+  int _lastMailWait = -1;
+  @override
+  void initState() {
+    super.initState();
+    _mailTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final state = ref.read(authControllerProvider);
+      final wait = ref
+          .read(authControllerProvider.notifier)
+          .mailRetrySeconds(state.confirmationEmail ?? _email.text);
+      if (wait != _lastMailWait) {
+        _lastMailWait = wait;
+        setState(() {});
+      }
+    });
+  }
+
   @override
   void dispose() {
-    for (final c in [_email, _password, _confirmation, _code]) c.dispose();
+    _mailTicker?.cancel();
+    for (final c in [_email, _password, _confirmation]) c.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -41,6 +60,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     final lang = ref.watch(profileProvider).lang,
         state = ref.watch(authControllerProvider);
     final controller = ref.read(authControllerProvider.notifier);
+    final mailWait = controller.mailRetrySeconds(
+      state.confirmationEmail ?? _email.text,
+    );
     String t(String en, String hu, String ro) => accountText(lang, en, hu, ro);
     return Scaffold(
       appBar: AppBar(title: Text(t('Account', 'Fiók', 'Cont'))),
@@ -86,104 +108,27 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   const SizedBox(height: 12),
                   Text(
                     t(
-                      'Email confirmation is required before sign in. Use the code from the email, or confirm through its link and return here to sign in.',
-                      'A belépéshez előbb erősítsd meg az e-mail-címedet. Írd be a levélben kapott kódot, vagy használd a megerősítő hivatkozást, majd térj vissza a belépéshez.',
-                      'Confirmă e-mailul înainte de autentificare. Introdu codul din mesaj sau confirmă prin link, apoi revino pentru autentificare.',
+                      'Open the confirmation email and tap “Confirm email address”. Then return here and sign in with your email and password.',
+                      'Nyisd meg a megerősítő levelet, és nyomd meg benne a „Confirm email address” hivatkozást. Ezután térj vissza ide, és jelentkezz be az e-mail-címeddel és jelszavaddal.',
+                      'Deschide e-mailul de confirmare și apasă „Confirm email address”. Apoi revino aici și autentifică-te cu e-mailul și parola.',
                     ),
                   ),
                   const SizedBox(height: 16),
                   _feedback(lang, state),
-                  if (_localError != null)
-                    Text(
-                      accountMessage(lang, _localError!),
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  TextField(
-                    key: const Key('auth-confirmation-code'),
-                    controller: _code,
-                    enabled: !state.busy,
-                    keyboardType: TextInputType.number,
-                    autofillHints: const [AutofillHints.oneTimeCode],
-                    decoration: InputDecoration(
-                      labelText: t(
-                        'Confirmation code',
-                        'Megerősítő kód',
-                        'Cod de confirmare',
-                      ),
-                      helperText: t(
-                        'If the email contains only a link, open it and use the sign-in button below.',
-                        'Ha a levélben csak hivatkozás van, nyisd meg, majd használd lent a belépés gombot.',
-                        'Dacă mesajul conține doar un link, deschide-l, apoi folosește butonul de autentificare de mai jos.',
-                      ),
-                    ),
-                    onChanged: (_) => setState(() => _localError = null),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    key: const Key('auth-verify-code'),
-                    onPressed: state.busy
-                        ? null
-                        : () {
-                      final code = _code.text.trim();
-                      if (!RegExp(r'^\d{6,10}$').hasMatch(code)) {
-                        setState(
-                              () =>
-                          _localError = 'confirmation_invalid',
-                        );
-                        return;
-                      }
-                      FocusScope.of(context).unfocus();
-                      controller.verify(
-                        state.confirmationEmail!,
-                        code,
-                      );
-                    },
-                    child: Text(
-                      state.busy
-                          ? t(
-                        'Please wait…',
-                        'Kérlek, várj…',
-                        'Te rugăm să aștepți…',
-                      )
-                          : t(
-                        'Confirm email',
-                        'E-mail megerősítése',
-                        'Confirmă e-mailul',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton(
-                    key: const Key('auth-resend'),
-                    onPressed: state.busy
-                        ? null
-                        : () =>
-                        controller.resend(state.confirmationEmail!),
-                    child: Text(
-                      t(
-                        'Resend confirmation email',
-                        'Megerősítő e-mail újraküldése',
-                        'Retrimite e-mailul de confirmare',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
+                  FilledButton.icon(
                     key: const Key('auth-confirmed-sign-in'),
                     onPressed: state.busy
                         ? null
                         : () {
                       _email.text = state.confirmationEmail!;
-                      _code.clear();
                       controller.clearPendingConfirmation();
                       setState(() {
                         _signUp = false;
-                        _localError = null;
+                        _visible = false;
                       });
                     },
-                    child: Text(
+                    icon: const Icon(Icons.login_rounded),
+                    label: Text(
                       t(
                         'I confirmed my email — sign in',
                         'Megerősítettem — belépek',
@@ -191,6 +136,36 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       ),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    key: const Key('auth-resend'),
+                    onPressed: state.busy || mailWait > 0
+                        ? null
+                        : () =>
+                        controller.resend(state.confirmationEmail!),
+                    child: Text(
+                      t(
+                        mailWait > 0
+                            ? 'Request again in ${mailWait}s'
+                            : 'Resend confirmation link',
+                        mailWait > 0
+                            ? 'Újrakérés ${mailWait} mp múlva'
+                            : 'Megerősítő link újraküldése',
+                        mailWait > 0
+                            ? 'Solicită din nou în ${mailWait}s'
+                            : 'Retrimite linkul de confirmare',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    t(
+                      'No email? Check Spam and Promotions. If you already confirmed this address, use sign in. Requesting another link does not guarantee delivery.',
+                      'Nem érkezett levél? Nézd meg a Spam és a Promóciók mappát. Ha ezt a címet már megerősítetted, jelentkezz be. Az újrakérés önmagában nem igazolja a levél kézbesítését.',
+                      'Nu ai primit e-mailul? Verifică Spam și Promoții. Dacă ai confirmat deja adresa, autentifică-te. O nouă solicitare nu garantează livrarea.',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
                   TextButton(
                     onPressed: state.busy
                         ? null
@@ -198,7 +173,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       controller.clearPendingConfirmation();
                       setState(() {
                         _signUp = true;
-                        _localError = null;
                       });
                     },
                     child: Text(
@@ -248,6 +222,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         children: [
                           TextFormField(
                             key: const Key('auth-email'),
+                            onChanged: (_) => setState(() {}),
                             controller: _email,
                             enabled: !state.busy,
                             keyboardType: TextInputType.emailAddress,
@@ -349,13 +324,21 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     const SizedBox(height: 24),
                     FilledButton(
                       key: const Key('auth-submit'),
-                      onPressed: state.busy ? null : _submit,
+                      onPressed: state.busy || (_signUp && mailWait > 0)
+                          ? null
+                          : _submit,
                       child: Text(
                         state.busy
                             ? t(
                           'Please wait…',
                           'Kérlek, várj…',
                           'Te rugăm să aștepți…',
+                        )
+                            : _signUp && mailWait > 0
+                            ? t(
+                          'Request again in ${mailWait}s',
+                          'Újrakérés ${mailWait} mp múlva',
+                          'Solicită din nou în ${mailWait}s',
                         )
                             : _signUp
                             ? t(
@@ -402,7 +385,21 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
               key: const Key('auth-error-reference'),
             ),
           ),
-        const SizedBox(height: 20),
+        if ({
+          'connection_failed',
+          'connection_timeout',
+          'dns_failed',
+          'tls_failed',
+          'network_permission',
+          'configuration_error',
+          'unexpected_response',
+          'client_error',
+          'server_error',
+        }.contains(state.error)) ...[
+          const SizedBox(height: 20),
+          const AuthConnectionPanel(),
+        ],
+        const SizedBox(height: 12),
       ],
     ],
   );

@@ -16,9 +16,31 @@ class SyncService {
   SyncService(this._supabase, {String? ownerId}) : _ownerId = ownerId;
 
   String? get _userId =>
-      _ownerId != null && _supabase.auth.currentUser?.id == _ownerId
+      _ownerId != null &&
+          _supabase.auth.currentSession != null &&
+          !_supabase.auth.currentSession!.isExpired &&
+          !_supabase.auth.currentSession!.user.isAnonymous &&
+          _supabase.auth.currentSession!.user.id == _ownerId
           ? _ownerId
           : null;
+
+  void _requireOwner(String uid, Map<String, dynamic> row, String column) {
+    if (_userId != uid || row[column] != uid) {
+      throw const CloudOwnershipException();
+    }
+  }
+
+  List<Map<String, dynamic>> _ownedRows(String uid, List<dynamic> rows) {
+    if (_userId != uid) throw const CloudOwnershipException();
+    return [
+      for (final value in rows)
+        (() {
+          final row = Map<String, dynamic>.from(value as Map);
+          _requireOwner(uid, row, 'user_id');
+          return row;
+        })(),
+    ];
+  }
 
   // --- UPLOAD TO CLOUD ---
 
@@ -26,8 +48,8 @@ class SyncService {
     final uid = _userId;
     if (uid == null) return;
     await _supabase.from('profiles').upsert({
-      'id': uid,
       ...profile.toJson(),
+      'id': uid,
       'updated_at': DateTime.now().toIso8601String(),
     });
   }
@@ -50,8 +72,8 @@ class SyncService {
     final uid = _userId;
     if (uid == null) return;
     await _supabase.from('daily_logs').upsert({
-      'user_id': uid,
       ...entry.toCloudJson(),
+      'user_id': uid,
       'updated_at': DateTime.now().toIso8601String(),
     });
   }
@@ -73,6 +95,7 @@ class SyncService {
         .eq('id', uid)
         .maybeSingle();
     if (data == null) return null;
+    _requireOwner(uid, data, 'id');
     if ([
       'height_cm',
       'weight_kg',
@@ -93,6 +116,7 @@ class SyncService {
         .eq('user_id', uid)
         .maybeSingle();
     if (data == null) return null;
+    _requireOwner(uid, data, 'user_id');
     return CloudFoodPrefs(
       favorites: Set<String>.from(data['favorite_ids'] ?? const []),
       excluded: Set<String>.from(data['excluded_ids'] ?? const []),
@@ -108,17 +132,18 @@ class SyncService {
         .eq('user_id', uid)
         .eq('log_date', dateKey)
         .order('created_at');
-    return (rows as List)
-        .map((e) => DailyLogEntry.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
+    return _ownedRows(
+      uid,
+      rows,
+    ).map((e) => DailyLogEntry.fromJson(Map<String, dynamic>.from(e))).toList();
   }
 
   Future<void> upsertCustomFood(CustomFoodItem item) async {
     final uid = _userId;
     if (uid == null) return;
     await _supabase.from('custom_foods').upsert({
-      'user_id': uid,
       ...item.toJson(),
+      'user_id': uid,
     });
   }
 
@@ -140,7 +165,7 @@ class SyncService {
         .select()
         .eq('user_id', uid)
         .order('created_at', ascending: false);
-    return (rows as List)
+    return _ownedRows(uid, rows)
         .map((e) => CustomFoodItem.fromJson(Map<String, dynamic>.from(e)))
         .toList();
   }
@@ -164,7 +189,7 @@ class SyncService {
         .select()
         .eq('user_id', uid)
         .order('log_date');
-    return (rows as List)
+    return _ownedRows(uid, rows)
         .map((e) => WeightLogEntry.fromJson(Map<String, dynamic>.from(e)))
         .toList();
   }
@@ -190,12 +215,15 @@ class SyncService {
     try {
       final data = await _supabase
           .from('water_logs')
-          .select('amount_ml')
+          .select('user_id,amount_ml')
           .eq('user_id', uid)
           .eq('log_date', dateKey)
           .maybeSingle();
       if (data == null) return null;
+      _requireOwner(uid, data, 'user_id');
       return data['amount_ml'] as int?;
+    } on CloudOwnershipException {
+      rethrow;
     } catch (_) {
       return null;
     }
@@ -217,11 +245,17 @@ class SyncService {
     if (uid == null) return [];
     final rows = await _supabase
         .from('custom_recipes')
-        .select('recipe')
+        .select('user_id,recipe')
         .eq('user_id', uid);
     return [
-      for (final row in rows)
+      for (final row in _ownedRows(uid, rows))
         CustomRecipe.fromJson(Map<String, dynamic>.from(row['recipe'])),
     ];
   }
+}
+
+class CloudOwnershipException implements Exception {
+  const CloudOwnershipException();
+  @override
+  String toString() => 'cloud_account_mismatch';
 }

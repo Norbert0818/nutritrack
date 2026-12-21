@@ -318,13 +318,15 @@ class DailyLogsNotifier extends StateNotifier<List<DailyLogEntry>> {
     // A photo review can outlive the selected diary day. Keep its explicit date.
     if (entry.logDate != _dateKey) {
       await _cache.saveDailyLogs(entry.logDate, [
-        ..._cache.loadDailyLogs(entry.logDate),
+        ..._cache
+            .loadDailyLogs(entry.logDate)
+            .where((item) => item.id != entry.id),
         entry,
       ]);
       _queueSync(_sync.upsertDailyLog(entry));
       return;
     }
-    state = [...state, entry];
+    state = [...state.where((item) => item.id != entry.id), entry];
     await _saveAndSync(entry);
   }
 

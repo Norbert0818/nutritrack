@@ -101,6 +101,8 @@ class MacroCalculator {
     required double paceKgPerWeek,
     double? bodyFatPercent,
     DateTime? now,
+    String macroStyle = 'balanced',
+    double proteinPerKg = 1.6,
   }) {
     final errors = validate(
       heightCm: heightCm,
@@ -113,6 +115,11 @@ class MacroCalculator {
       bodyFatPercent: bodyFatPercent,
     );
     if (errors.isNotEmpty) throw ArgumentError(errors.join(', '));
+    if (!['balanced', 'protein_focus'].contains(macroStyle) ||
+        !proteinPerKg.isFinite ||
+        proteinPerKg < 1.2 ||
+        proteinPerKg > 2.2)
+      throw ArgumentError('protein_configuration');
     // Match TDEECalculator's model choice. Do not invent a default body-fat
     // percentage. Retain all precision until presentation and daily targets.
     final fatFreeMass = bodyFatPercent == null
@@ -143,14 +150,21 @@ class MacroCalculator {
     if (requested < maintenance * 0.75) adjustments.add('deficit_limited');
     if (requested > maximum) adjustments.add('surplus_limited');
     final targetKcal = proposed.clamp(minimum, maximum).round();
-    // Balanced app planning choice: initially 20% protein, 30% fat, remainder
-    // carbs. EFSA's 0.83 g/kg PRI is a population reference, not a sports target.
+    // Editable app allocation: weight-based protein, or legacy balanced 20%.
+    // Fat uses 30%; carbs fill the remaining energy. Neither the Katch BMR
+    // formula nor EFSA's population reference dictates a sports protein goal.
     final referenceProtein = weightKg * 0.83;
-    final proteinBudget = targetKcal * 0.25 / 4;
+    final proteinBudget =
+        targetKcal * (macroStyle == 'protein_focus' ? .35 : .25) / 4;
+    final requestedProtein = macroStyle == 'protein_focus'
+        ? weightKg * proteinPerKg
+        : math.max(referenceProtein, targetKcal * .20 / 4);
     final protein = math
-        .max(referenceProtein, targetKcal * 0.20 / 4)
+        .max(referenceProtein, requestedProtein)
         .clamp(0, proteinBudget)
         .round();
+    if (protein + .5 < requestedProtein)
+      adjustments.add('protein_target_limited');
     if (protein + 0.5 < referenceProtein)
       adjustments.add('protein_reference_unmet');
     final fat = (targetKcal * 0.30 / 9).round();
@@ -164,9 +178,11 @@ class MacroCalculator {
         paceKgPerWeek != 0 &&
         effectivePace.abs() >= 0.01 &&
         diff * effectivePace > 0) {
-      goalDate = (now ?? DateTime.now()).add(
-        Duration(days: (diff / effectivePace * 7).round()),
-      );
+      final base = now ?? DateTime.now();
+      final days = (diff / effectivePace * 7).round();
+      goalDate = base.isUtc
+          ? DateTime.utc(base.year, base.month, base.day + days)
+          : DateTime(base.year, base.month, base.day + days);
     }
     return MacroTargets(
       kcal: targetKcal,

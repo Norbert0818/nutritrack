@@ -1,3 +1,4 @@
+import '../../../core/l10n/account_strings.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/l10n/app_strings.dart';
@@ -310,7 +311,8 @@ class MealDiarySection extends StatelessWidget {
                                           ),
                                           const SizedBox(height: 4),
                                           Text(
-                                            'P ${FoodStrings.number(entry.protein)}  ·  C ${FoodStrings.number(entry.carbs)}  ·  F ${FoodStrings.number(entry.fat)} g',
+                                            'P ${FoodStrings.number(entry.protein)}  ·  C ${FoodStrings.number(entry.carbs)}  ·  F ${FoodStrings.number(entry.fat)} g'
+                                                '${entry.fiber == null ? '' : ' · ${accountText(lang, 'Fiber', 'Rost', 'Fibre')} ${FoodStrings.number(entry.fiber!)} g'}',
                                             style: const TextStyle(
                                               fontSize: 11,
                                               color: NutriColors.muted,

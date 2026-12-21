@@ -1,6 +1,8 @@
 import '../../core/ui/app_select_field.dart';
 
 import 'package:material_ui/material_ui.dart';
+import '../products/base_food_browser.dart';
+import '../../data/models/food_reference.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -411,6 +413,7 @@ class _IngredientDialog extends ConsumerStatefulWidget {
 
 class _IngredientDialogState extends ConsumerState<_IngredientDialog> {
   final _form = GlobalKey<FormState>();
+  String? _sourceNote;
   final _controllers = List.generate(6, (_) => TextEditingController());
   @override
   void dispose() {
@@ -453,6 +456,38 @@ class _IngredientDialogState extends ConsumerState<_IngredientDialog> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.search),
+                  label: Text(
+                    t(
+                      'From the food database',
+                      'Alapélelmiszer-adatbázisból',
+                      'Din baza de alimente',
+                    ),
+                  ),
+                  onPressed: () async {
+                    final food = await Navigator.push<FoodReference>(
+                      context,
+                      MaterialPageRoute(builder: (_) => const BaseFoodPicker()),
+                    );
+                    if (!mounted || food == null) return;
+                    final n = food.per100g;
+                    setState(() {
+                      _controllers[0].text = food.name(widget.lang);
+                      if (_controllers[1].text.isEmpty)
+                        _controllers[1].text = '100';
+                      final values = [n.kcal, n.protein, n.carbs, n.fat];
+                      for (var i = 0; i < values.length; i++)
+                        _controllers[i + 2].text = '${values[i]}';
+                      _sourceNote =
+                      'CoFID 2021 · ${food.sourceCode} · ${food.en}${food.trace.isEmpty ? '' : ' · ≈ Tr: ${food.trace.join(', ')}'}';
+                    });
+                  },
+                ),
+                if (_sourceNote != null)
+                  Text(
+                    '$_sourceNote\n${t('Selected composition data; trace (Tr) is approximated as 0. You can edit these values.', 'Kiválasztott összetételi adatok; a nyomnyi (Tr) mennyiség közelítő 0. Az értékeket módosíthatod.', 'Datele de compoziție selectate; urmele (Tr) sunt aproximate cu 0. Poți modifica valorile.')}',
+                  ),
                 if (products.isNotEmpty) ...[
                   AppSelectField<String>(
                     lang: widget.lang,
@@ -488,6 +523,7 @@ class _IngredientDialogState extends ConsumerState<_IngredientDialog> {
                         value.fat,
                       ];
                       setState(() {
+                        _sourceNote = null;
                         _controllers[0].text = food.title;
                         for (var i = 0; i < 4; i++)
                           _controllers[i + 2].text = values[i].toString();
@@ -544,6 +580,7 @@ class _IngredientDialogState extends ConsumerState<_IngredientDialog> {
                 _controllers[0].text.trim(),
                 values[0],
                 NutritionValues(values[1], values[2], values[3], values[4]),
+                sourceNote: _sourceNote,
               ),
             );
           },

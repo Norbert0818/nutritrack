@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'connection_failures.dart';
+import '../../core/config/app_config.dart';
 
 class AuthAccount {
   final String id;
@@ -39,23 +41,51 @@ class AuthService {
         'The sign-in response did not contain a usable session.',
         code: 'session_not_found',
       );
+    if (result.session!.user.email?.trim().toLowerCase() !=
+        email.trim().toLowerCase()) {
+      await client.auth.signOut(scope: SignOutScope.local);
+      throw const AuthException(
+        'The account response did not match the requested account.',
+        code: 'session_not_found',
+      );
+    }
   }
 
   Future<bool> signUp(String email, String password) async {
+    if (currentAccount != null) {
+      throw const AuthException(
+        'Sign out before creating another account.',
+        code: 'account_already_active',
+      );
+    }
     final result = await client.auth.signUp(
       email: email.trim(),
       password: password,
+      emailRedirectTo: AppConfig.emailConfirmationRedirect,
     );
     if (result.user == null)
       throw const AuthException(
         'The sign-up response did not contain a user.',
         code: 'unexpected_failure',
       );
+    // A successful HTTP response can deliberately hide an existing account.
+    // Do not present an obfuscated user as a new confirmation email request.
+    if (result.session == null &&
+        (result.user!.emailConfirmedAt != null ||
+            result.user!.identities?.isEmpty == true)) {
+      throw const AuthException(
+        'An account may already exist. Try signing in.',
+        code: 'email_exists',
+      );
+    }
     return result.session == null;
   }
 
-  Future<void> resendConfirmation(String email) =>
-      client.auth.resend(type: OtpType.signup, email: email.trim());
+  Future<void> resendConfirmation(String email) => client.auth.resend(
+    type: OtpType.signup,
+    email: email.trim(),
+    emailRedirectTo: AppConfig.emailConfirmationRedirect,
+  );
   Future<void> verifyConfirmation(String email, String token) async {
     await client.auth.verifyOTP(
       type: OtpType.email,
@@ -74,10 +104,20 @@ class AuthService {
 
 String authFailureCode(Object error) {
   if (error is TimeoutException) return 'connection_timeout';
+  if (error is AuthException &&
+      (error.code == 'invalid_api_key' ||
+          RegExp(
+            r'invalid api key|no api key found|invalid jwt',
+            caseSensitive: false,
+          ).hasMatch(error.message)))
+    return 'configuration_error';
+  if (error is AuthException && error.code == 'over_email_send_rate_limit')
+    return 'mail_rate_limit';
+  if (error is AuthException && error.statusCode == '429') return 'rate_limit';
   if (error is AuthRetryableFetchException)
     return (int.tryParse(error.statusCode ?? '') ?? 0) >= 500
         ? 'server_error'
-        : 'connection_failed';
+        : wrappedTransportFailureCode(error.message);
   if (error is AuthException) {
     return switch (error.code) {
       'invalid_credentials' => 'invalid_credentials',
@@ -93,6 +133,7 @@ String authFailureCode(Object error) {
       'signup_disabled' || 'email_provider_disabled' => 'signup_disabled',
       'over_email_send_rate_limit' || 'over_request_rate_limit' => 'rate_limit',
       'session_not_found' || 'refresh_token_not_found' => 'session_expired',
+      'account_already_active' => 'account_already_active',
       _ =>
       error.statusCode == '429'
           ? 'rate_limit'
@@ -101,12 +142,29 @@ String authFailureCode(Object error) {
           : 'auth_failed',
     };
   }
-  return 'connection_failed';
+  return transportFailureCode(error) ?? 'client_error';
 }
 
 /// Safe support details; never expose response bodies, passwords or tokens.
 String? authFailureReference(Object error) {
-  if (error is! AuthException) return null;
+  if (error is AuthException &&
+      authFailureCode(error) == 'configuration_error') {
+    final status = int.tryParse(error.statusCode ?? '');
+    return status == null
+        ? 'configuration_error'
+        : 'configuration_error • HTTP $status';
+  }
+  if (error is AuthRetryableFetchException && error.statusCode == null)
+    return wrappedTransportFailureCode(error.message);
+  if (error is! AuthException)
+    return transportFailureCode(error) ??
+        switch (error) {
+          StateError() => 'client_state_error',
+          ArgumentError() => 'client_argument_error',
+          AssertionError() => 'client_assertion',
+          FormatException() => 'client_format_error',
+          _ => 'client_error',
+        };
   final code = error.code;
   final safeCode = code != null && RegExp(r'^[a-z0-9_]{1,80}$').hasMatch(code)
       ? code

@@ -10,12 +10,14 @@ class WeeklyPaceControl extends StatelessWidget {
   final double value;
   final ValueChanged<double>? onChanged;
   final bool goalSelected;
+  final bool showPace;
   const WeeklyPaceControl({
     super.key,
     required this.lang,
     required this.value,
     this.onChanged,
     this.goalSelected = true,
+    this.showPace = true,
   });
   String _amount(double number) =>
       number.abs().toStringAsFixed(2).replaceAll('.', lang == 'en' ? '.' : ',');
@@ -65,7 +67,7 @@ class WeeklyPaceControl extends StatelessWidget {
                 });
               },
             ),
-            if (goalSelected && pace != 0) ...[
+            if (showPace && goalSelected && pace != 0) ...[
               const SizedBox(height: 18),
               AppSelectField<double>(
                 key: ValueKey('weekly-pace:${pace < 0 ? 'loss' : 'gain'}'),
@@ -98,6 +100,12 @@ class WeeklyPaceControl extends StatelessWidget {
                 'Válaszd ki, hogy fogyni, szinten tartani vagy gyarapodni szeretnél.',
                 'Alege dacă dorești să slăbești, să menții sau să crești în greutate.',
               )
+                  : !showPace && pace != 0
+                  ? t(
+                'Your pace will be estimated from the target weight and chosen date.',
+                'Az ütemet a célsúly és a választott időpont alapján becsüljük.',
+                'Ritmul va fi estimat din greutatea țintă și data aleasă.',
+              )
                   : pace == 0
                   ? t(
                 'Your daily target is calculated to maintain your current weight.',
@@ -116,7 +124,7 @@ class WeeklyPaceControl extends StatelessWidget {
                 'Creștere cu aproximativ ${_amount(pace)} kg pe săptămână.',
               ),
             ),
-            if (goalSelected && pace != 0) ...[
+            if (showPace && goalSelected && pace != 0) ...[
               const SizedBox(height: 8),
               Text(
                 t(

@@ -1,3 +1,4 @@
+import '../photo_ai/external_ai_screen.dart';
 import '../../core/ui/app_select_field.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +15,8 @@ import '../../data/local/app_providers.dart';
 import '../../data/models/models.dart';
 import '../products/product_forms.dart';
 import '../products/products_screen.dart';
+import '../products/base_food_browser.dart';
+import '../../data/models/food_reference.dart';
 import '../planner/custom_recipes_screen.dart';
 import '../photo_ai/photo_ai_screen.dart';
 
@@ -39,7 +42,7 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
   void initState() {
     super.initState();
     _slot = widget.initialSlot;
-    _tab = widget.replacing == null ? 0 : 2;
+    _tab = widget.replacing == null ? 3 : 2;
   }
 
   @override
@@ -138,14 +141,37 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                       );
                     },
                   ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    key: const Key('food-external-ai-option'),
+                    onPressed: _openingPhoto ? null : _openExternalAi,
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                    label: Text(
+                      accountText(
+                        lang,
+                        'Use my own AI chat',
+                        'Saját AI-csevegést használok',
+                        'Folosesc propriul chat AI',
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 20),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (var i = 0; i < 3; i++)
+                      for (final i in [3, 0, 1, 2])
                         ChoiceChip(
-                          label: Text(t(['products', 'recipes', 'quick'][i])),
+                          label: Text(
+                            i == 3
+                                ? accountText(
+                              lang,
+                              'Basic foods',
+                              'Alapélelmiszerek',
+                              'Alimente de bază',
+                            )
+                                : t(['products', 'recipes', 'quick'][i]),
+                          ),
                           selected: _tab == i,
                           showCheckmark: false,
                           onSelected: (_) => setState(() {
@@ -174,7 +200,12 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
         ],
         body: AnimatedSwitcher(
           duration: motionDuration(context, 180),
-          child: _tab == 2
+          child: _tab == 3
+              ? BaseFoodBrowser(
+            query: _query,
+            onSelected: (food) => _chooseReference(food, lang),
+          )
+              : _tab == 2
               ? _QuickFoodForm(
             key: const ValueKey('quick-food'),
             date: widget.date,
@@ -187,6 +218,30 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _openExternalAi() async {
+    if (_openingPhoto) return;
+    _openingPhoto = true;
+    try {
+      final scope = ref.read(hiveCacheProvider).scope;
+      final saved = await Navigator.push<bool>(
+        context,
+        AppPageRoute(
+          builder: (_) => ExternalAiScreen(
+            date: widget.date,
+            initialSlot: _slot,
+            replacing: widget.replacing,
+          ),
+        ),
+      );
+      if (saved == true &&
+          mounted &&
+          ref.read(hiveCacheProvider).scope == scope)
+        Navigator.pop(context, true);
+    } finally {
+      _openingPhoto = false;
+    }
   }
 
   Future<void> _openPhoto() async {
@@ -268,6 +323,18 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
     final saved = await showProductPortion(
       context,
       food,
+      date: widget.date,
+      slot: _slot,
+      replacing: widget.replacing,
+    );
+    if (saved == true && mounted) Navigator.pop(context);
+  }
+
+  Future<void> _chooseReference(FoodReference food, String lang) async {
+    final saved = await showProductPortion(
+      context,
+      food.asProduct(lang),
+      reference: food,
       date: widget.date,
       slot: _slot,
       replacing: widget.replacing,
@@ -359,7 +426,7 @@ class _QuickFoodForm extends ConsumerStatefulWidget {
 
 class _QuickFoodFormState extends ConsumerState<_QuickFoodForm> {
   final _form = GlobalKey<FormState>();
-  final _name = TextEditingController();
+  final _name = TextEditingController(), _fiber = TextEditingController();
   final _values = List.generate(4, (_) => TextEditingController());
   bool _saving = false;
   String? _error;
@@ -368,6 +435,7 @@ class _QuickFoodFormState extends ConsumerState<_QuickFoodForm> {
     super.initState();
     final old = widget.replacing;
     _name.text = old?.title ?? '';
+    _fiber.text = old?.fiber == null ? '' : FoodStrings.number(old!.fiber!);
     final values = old == null
         ? null
         : [old.calories, old.protein, old.carbs, old.fat];
@@ -380,6 +448,7 @@ class _QuickFoodFormState extends ConsumerState<_QuickFoodForm> {
   @override
   void dispose() {
     _name.dispose();
+    _fiber.dispose();
     for (final value in _values) value.dispose();
     super.dispose();
   }
@@ -433,6 +502,29 @@ class _QuickFoodFormState extends ConsumerState<_QuickFoodForm> {
                   },
                 ),
               ),
+            TextFormField(
+              key: const Key('quick-food-fiber'),
+              controller: _fiber,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: accountText(
+                  lang,
+                  'Fiber (g, optional)',
+                  'Rost (g, nem kötelező)',
+                  'Fibre (g, opțional)',
+                ),
+              ),
+              validator: (text) {
+                if (text == null || text.trim().isEmpty) return null;
+                final n = DiaryFood.number(text);
+                return n != null && n.isFinite && n >= 0 && n <= 1000
+                    ? null
+                    : t('invalid');
+              },
+            ),
+            const SizedBox(height: 12),
             if (_error != null)
               Text(
                 _error!,
@@ -449,7 +541,8 @@ class _QuickFoodFormState extends ConsumerState<_QuickFoodForm> {
                   final values = _values
                       .map((c) => DiaryFood.number(c.text)!)
                       .toList();
-                  final entry = DiaryFood.quick(
+                  final entry =
+                  DiaryFood.quick(
                     id: widget.replacing?.id ?? const Uuid().v4(),
                     date: widget.date,
                     slot: widget.slot,
@@ -460,6 +553,9 @@ class _QuickFoodFormState extends ConsumerState<_QuickFoodForm> {
                       values[2],
                       values[3],
                     ),
+                  ).copyWith(
+                    fiber: DiaryFood.number(_fiber.text),
+                    clearFiber: _fiber.text.trim().isEmpty,
                   );
                   setState(() {
                     _saving = true;

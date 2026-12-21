@@ -6,11 +6,13 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/l10n/food_strings.dart';
+import '../../core/l10n/account_strings.dart';
 import '../../core/ui/app_theme.dart';
 import '../../core/ui/motion.dart';
 import '../../core/utils/diary_food.dart';
 import '../../data/local/app_providers.dart';
 import '../../data/models/models.dart';
+import '../../data/models/food_reference.dart';
 
 class ProductForm extends ConsumerStatefulWidget {
   final CustomFoodItem? initial;
@@ -235,15 +237,20 @@ Future<bool?> showProductPortion(
       required String date,
       String slot = 'snack',
       DailyLogEntry? replacing,
+      FoodReference? reference,
     }) => showModalBottomSheet<bool>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
-  builder: (_) => ProductPortionSheet(
-    food: product,
-    date: date,
-    slot: slot,
-    replacing: replacing,
+  builder: (_) => SafeArea(
+    top: false,
+    child: ProductPortionSheet(
+      food: product,
+      date: date,
+      slot: slot,
+      replacing: replacing,
+      reference: reference,
+    ),
   ),
 );
 
@@ -251,12 +258,14 @@ class ProductPortionSheet extends ConsumerStatefulWidget {
   final CustomFoodItem food;
   final String date, slot;
   final DailyLogEntry? replacing;
+  final FoodReference? reference;
   const ProductPortionSheet({
     super.key,
     required this.food,
     required this.date,
     this.slot = 'snack',
     this.replacing,
+    this.reference,
   });
   @override
   ConsumerState<ProductPortionSheet> createState() =>
@@ -271,7 +280,8 @@ class _ProductPortionSheetState extends ConsumerState<ProductPortionSheet> {
   @override
   void initState() {
     super.initState();
-    _grams.text = '${widget.food.servingGrams}';
+    _grams.text =
+    '${widget.replacing?.foodPortion?['grams'] ?? widget.food.servingGrams}';
     _slot = widget.slot;
   }
 
@@ -311,6 +321,33 @@ class _ProductPortionSheetState extends ConsumerState<ProductPortionSheet> {
             style: const TextStyle(color: NutriColors.muted),
           ),
           const SizedBox(height: 20),
+          if (widget.reference case final reference?) ...[
+            Text('CoFID 2021 · ${reference.sourceCode}\n${reference.en}'),
+            if (reference.note.isNotEmpty) Text(reference.note),
+            Text(
+              accountText(
+                lang,
+                'Weigh the part and preparation described above. All amounts use a 100 g basis, not millilitres.',
+                'A fenti leírás szerinti részt és elkészítési állapotot mérd. Az alap 100 gramm, nem milliliter.',
+                'Cântărește partea și starea de preparare de mai sus. Baza este 100 grame, nu mililitri.',
+              ),
+            ),
+            if (reference.trace.isNotEmpty)
+              Text(
+                accountText(
+                  lang,
+                  '≈ Source marks trace amounts (${reference.trace.join(', ')}); portion arithmetic approximates these as 0.',
+                  '≈ A forrás nyomnyi mennyiséget jelöl (${reference.trace.join(', ')}); az adagszámítás ezt közelítő 0-ként kezeli.',
+                  '≈ Sursa indică urme (${reference.trace.join(', ')}); calculul porției le aproximează cu 0.',
+                ),
+              ),
+            if (value != null)
+              Text(
+                '${accountText(lang, 'Fiber', 'Rost', 'Fibre')}: '
+                    '${reference.fiber == null ? '—' : (reference.fiber! * grams! / 100).toStringAsFixed(1)} g',
+              ),
+            const SizedBox(height: 12),
+          ],
           MealSlotField(
             lang: lang,
             value: _slot,
@@ -329,6 +366,20 @@ class _ProductPortionSheetState extends ConsumerState<ProductPortionSheet> {
             ),
           ),
           const SizedBox(height: 18),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final amount in [50, 100, 150, 200, 250])
+                ActionChip(
+                  label: Text('$amount g'),
+                  onPressed: _saving
+                      ? null
+                      : () => setState(() => _grams.text = '$amount'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
           AnimatedSize(
             duration: motionDuration(context),
             alignment: Alignment.topCenter,
@@ -373,12 +424,26 @@ class _ProductPortionSheetState extends ConsumerState<ProductPortionSheet> {
                   _error = null;
                 });
                 try {
-                  final entry = DiaryFood.product(
+                  final entry =
+                  DiaryFood.product(
                     widget.food,
                     id: widget.replacing?.id ?? const Uuid().v4(),
                     date: widget.date,
                     slot: _slot,
                     grams: DiaryFood.number(_grams.text)!,
+                  ).copyWith(
+                    consumed: widget.replacing?.consumed ?? true,
+                    fiber: widget.reference?.fiber == null
+                        ? null
+                        : widget.reference!.fiber! *
+                        DiaryFood.number(_grams.text)! /
+                        100,
+                    foodPortion: widget.reference == null
+                        ? null
+                        : {
+                      'grams': DiaryFood.number(_grams.text)!,
+                      'food': widget.reference!.toJson(),
+                    },
                   );
                   if (widget.replacing == null) {
                     await notifier.addEntry(entry);

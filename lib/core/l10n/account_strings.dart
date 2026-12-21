@@ -4,6 +4,48 @@ String accountText(String lang, String en, String hu, String ro) => lang == 'hu'
     ? ro
     : en;
 String accountMessage(String lang, String code) => switch (code) {
+  'account_already_active' => accountText(
+    lang,
+    'Sign out before creating another account.',
+    'Új fiók létrehozása előtt jelentkezz ki.',
+    'Deconectează-te înainte să creezi un alt cont.',
+  ),
+  'cloud_account_mismatch' => accountText(
+    lang,
+    'Cloud data did not match the active account and was not loaded. Check the database ownership policies.',
+    'A felhőadatok nem az aktív fiókhoz tartoztak, ezért nem töltöttük be őket. Ellenőrizd az adatbázis jogosultságait.',
+    'Datele din cloud nu aparțineau contului activ și nu au fost încărcate. Verifică politicile bazei de date.',
+  ),
+  'connection_ok' => accountText(
+    lang,
+    'The account server is reachable and email registration is enabled. This check does not create an account.',
+    'A fiókszerver elérhető, az e-mailes regisztráció engedélyezett. Ez az ellenőrzés nem hoz létre fiókot.',
+    'Serverul conturilor este accesibil, iar înregistrarea prin e-mail este activă. Verificarea nu creează un cont.',
+  ),
+  'network_permission' => accountText(
+    lang,
+    'The operating system blocked the app connection. Check its Android internet permission and network restrictions.',
+    'Az operációs rendszer blokkolta az app kapcsolatát. Ellenőrizd az Android internetengedélyét és a hálózati korlátozásokat.',
+    'Sistemul de operare a blocat conexiunea aplicației. Verifică permisiunea Android de internet și restricțiile de rețea.',
+  ),
+  'dns_failed' => accountText(
+    lang,
+    'The phone cannot resolve the account server address. Try mobile data or another Wi-Fi; check Private DNS or VPN settings.',
+    'A telefon nem tudja feloldani a fiókszerver címét. Próbáld mobilnettel vagy másik Wi-Fi-vel; ellenőrizd a Privát DNS és VPN beállítását.',
+    'Telefonul nu poate rezolva adresa serverului. Încearcă date mobile sau alt Wi-Fi; verifică DNS privat și VPN.',
+  ),
+  'tls_failed' => accountText(
+    lang,
+    'A secure connection to the account server failed. Check automatic date/time and device updates.',
+    'Nem sikerült biztonságos kapcsolatot létrehozni a fiókszerverrel. Ellenőrizd az automatikus dátumot/időt és a készülék frissítéseit.',
+    'Conexiunea securizată cu serverul a eșuat. Verifică data/ora automată și actualizările dispozitivului.',
+  ),
+  'client_error' => accountText(
+    lang,
+    'The app could not complete the account request. The reference below identifies a client error; it does not mean your internet is off.',
+    'Az alkalmazás nem tudta befejezni a fiókkérést. Az alábbi hibakód klienshibát jelez; ez nem jelenti azt, hogy nincs interneted.',
+    'Aplicația nu a putut finaliza cererea. Referința indică o eroare în aplicație; nu înseamnă că nu ai internet.',
+  ),
   'connection_timeout' => accountText(
     lang,
     'The server did not respond in time. Try again shortly.',
@@ -40,6 +82,12 @@ String accountMessage(String lang, String code) => switch (code) {
     'A szerver elutasította a hitelesítési konfigurációt. Ellenőrizni kell a projekt URL-jét és a nyilvános alkalmazáskulcsot.',
     'Configurația de autentificare a fost respinsă. Verifică URL-ul proiectului și cheia publică.',
   ),
+  'unexpected_response' => accountText(
+    lang,
+    'The server replied, but not with the expected authentication response. Check the URL and any proxy or captive Wi-Fi page.',
+    'A szerver válaszolt, de nem a várt hitelesítési választ adta. Ellenőrizd az URL-t és az esetleges proxyt vagy Wi-Fi beléptető oldalt.',
+    'Serverul a răspuns, dar nu cu răspunsul de autentificare așteptat. Verifică URL-ul și eventualul proxy sau portal Wi-Fi.',
+  ),
   'server_error' => accountText(
     lang,
     'The account server returned an error. The project owner needs to check the authentication logs.',
@@ -60,9 +108,9 @@ String accountMessage(String lang, String code) => switch (code) {
   ),
   'confirmation_sent' => accountText(
     lang,
-    'Confirmation email requested. Check your inbox and spam folder.',
-    'Megerősítő e-mailt kértünk. Nézd meg a beérkezett leveleket és a spam mappát.',
-    'Am solicitat e-mailul de confirmare. Verifică mesajele primite și folderul spam.',
+    'The confirmation link request was accepted. Check your inbox and spam folder. Delivery is not confirmed by this response.',
+    'A megerősítő link kérését a szerver fogadta. Nézd meg a beérkezett leveleket és a Spam mappát. Ez a válasz a kézbesítést még nem igazolja.',
+    'Solicitarea linkului a fost acceptată. Verifică mesajele primite și Spam. Acest răspuns nu confirmă livrarea.',
   ),
   'invalid_credentials' => accountText(
     lang,
@@ -88,6 +136,18 @@ String accountMessage(String lang, String code) => switch (code) {
     'Ehhez a címhez már tartozhat fiók. Próbálj bejelentkezni.',
     'Poate există deja un cont. Încearcă autentificarea.',
   ),
+  'confirmation_wait' => accountText(
+    lang,
+    'Wait for the request timer before requesting another confirmation link. The server may apply a longer email limit.',
+    'A következő megerősítő link kérése előtt várd meg a visszaszámlálást. A szerver levélküldési korlátja ennél hosszabb is lehet.',
+    'Așteaptă terminarea cronometrului înainte să soliciți alt link. Serverul poate aplica o limită de e-mail mai lungă.',
+  ),
+  'mail_rate_limit' => accountText(
+    lang,
+    'No new confirmation email can be sent right now because the sending limit was reached. Try later or use a recent confirmation link already received.',
+    'Most nem küldhető új megerősítő levél, mert elértük a levélküldési korlátot. Próbáld később, vagy használd a már megérkezett, még érvényes hivatkozást.',
+    'Momentan nu se poate trimite alt e-mail de confirmare: limita de trimitere a fost atinsă. Încearcă mai târziu sau folosește un link recent deja primit.',
+  ),
   'rate_limit' => accountText(
     lang,
     'Too many attempts. Please wait before trying again.',
@@ -108,9 +168,9 @@ String accountMessage(String lang, String code) => switch (code) {
   ),
   'connection_failed' => accountText(
     lang,
-    'Cannot connect. Check your internet connection and try again.',
-    'Nem sikerült kapcsolódni. Ellenőrizd az internetet, majd próbáld újra.',
-    'Conectarea a eșuat. Verifică internetul și încearcă din nou.',
+    'The app could not reach the account server. Your phone may still have internet. Use the connection check below.',
+    'Az app nem érte el a fiókszervert. A telefonon ettől még lehet internet. Futtasd az alábbi kapcsolatellenőrzést.',
+    'Aplicația nu a putut accesa serverul conturilor. Telefonul poate avea internet. Folosește verificarea conexiunii de mai jos.',
   ),
   'cloud_failed' => accountText(
     lang,

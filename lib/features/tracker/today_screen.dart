@@ -15,9 +15,12 @@ import '../../data/local/app_providers.dart';
 import '../../data/local/offer_providers.dart';
 import '../../data/models/models.dart';
 import '../profile/widgets/nutrition_summary.dart';
+import '../profile/daily_targets_screen.dart';
+import 'widgets/plan_totals_card.dart';
 import '../offers/offer_widgets.dart';
 import '../products/products_screen.dart';
 import '../products/product_forms.dart';
+import '../../data/models/food_reference.dart';
 import 'add_food_screen.dart';
 import 'widgets/calorie_progress_bar.dart';
 import 'widgets/diary_cards.dart';
@@ -300,6 +303,26 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
               label: Text(t('add_food')),
             ),
           ),
+          TextButton.icon(
+            onPressed: generating
+                ? null
+                : () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const DailyTargetsScreen(),
+              ),
+            ),
+            icon: const Icon(Icons.tune),
+            label: Text(
+              _tr(
+                lang,
+                'Edit daily targets',
+                'Napi célok módosítása',
+                'Modifică obiectivele zilnice',
+              ),
+            ),
+          ),
+          if (logs.isNotEmpty) PlanTotalsCard(entries: logs, profile: profile),
           const SizedBox(height: 12),
           Card(
             child: ExpansionTile(
@@ -646,6 +669,13 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
             ? AppStrings.t(profile.lang, 'budget_exhausted')
             : issues.any((issue) => issue.startsWith('missing_slot:'))
             ? AppStrings.t(profile.lang, 'missing_meal_candidates')
+            : issues.contains('macro_limits')
+            ? _tr(
+          profile.lang,
+          'The available recipes do not meet every macro target. Review the diary totals.',
+          'A meglévő receptekből nem teljesül minden makrócél. Ellenőrizd a napló összegét.',
+          'Rețetele disponibile nu ating toate țintele. Verifică totalurile jurnalului.',
+        )
             : AppStrings.t(profile.lang, 'portion_limits');
         ScaffoldMessenger.of(
           context,
@@ -671,6 +701,21 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     _navigationBusy = true;
     final date = ref.read(selectedDateProvider);
     try {
+      final snapshot = replacingEntry?.foodPortion?['food'];
+      if (snapshot is Map) {
+        final food = FoodReference.fromJson(
+          Map<String, dynamic>.from(snapshot),
+        );
+        await showProductPortion(
+          context,
+          food.asProduct(ref.read(profileProvider).lang),
+          reference: food,
+          date: date,
+          slot: slot,
+          replacing: replacingEntry,
+        );
+        return;
+      }
       await Navigator.push<void>(
         context,
         AppPageRoute(

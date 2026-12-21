@@ -1,12 +1,15 @@
+import 'macro_style_picker.dart';
 import '../../../core/ui/app_select_field.dart';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/utils/macro_calc.dart';
 import '../../../core/utils/profile_targets.dart';
+import '../../../core/utils/goal_schedule.dart';
 import '../../../data/models/models.dart';
 import 'nutrition_summary.dart';
 import 'weekly_pace_control.dart';
+import 'activity_guide.dart';
 
 class ProfileSettingsForm extends StatefulWidget {
   final UserProfile initialProfile;
@@ -36,6 +39,10 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
       _water,
       _bodyFat;
   late String _gender, _activity;
+  late String _macroStyle, _goalMethod;
+  late double _proteinPerKg;
+  late final TextEditingController _weeks;
+  DateTime? _deadline;
   late double _pace;
   late int _meals;
   bool _saving = false;
@@ -52,6 +59,31 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
   void initState() {
     super.initState();
     final p = widget.initialProfile;
+    _macroStyle = ['balanced', 'protein_focus'].contains(p.macroStyle)
+        ? p.macroStyle
+        : 'protein_focus';
+    _proteinPerKg =
+    p.proteinPerKg.isFinite &&
+        p.proteinPerKg >= 1.2 &&
+        p.proteinPerKg <= 2.2
+        ? p.proteinPerKg
+        : 1.6;
+    _deadline = p.requestedGoalDate == null
+        ? null
+        : DateTime.tryParse(p.requestedGoalDate!);
+    _goalMethod = _deadline == null ? 'pace' : 'date';
+    _weeks = TextEditingController();
+    if (_deadline != null) {
+      final remaining =
+          GoalSchedule.calendarDay(
+            _deadline!,
+          ).difference(GoalSchedule.calendarDay(DateTime.now())).inDays /
+              7;
+      if (remaining >= 1 && remaining <= 156)
+        _weeks.text = remaining == remaining.roundToDouble()
+            ? remaining.toInt().toString()
+            : remaining.toStringAsFixed(1);
+    }
     _height = TextEditingController(text: widget.blank ? '' : '${p.heightCm}');
     _weight = TextEditingController(
       text: widget.blank ? '' : p.weightKg.toStringAsFixed(1),
@@ -93,7 +125,15 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
 
   @override
   void dispose() {
-    for (final ctrl in [_height, _weight, _target, _age, _water, _bodyFat]) {
+    for (final ctrl in [
+      _height,
+      _weight,
+      _target,
+      _age,
+      _water,
+      _bodyFat,
+      _weeks,
+    ]) {
       ctrl.dispose();
     }
     super.dispose();
@@ -176,6 +216,29 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
       );
       return null;
     }
+    GoalSchedule? schedule;
+    if (_goalMethod == 'date' && _pace != 0) {
+      try {
+        if (_deadline == null || _number(_target.text) == null)
+          throw ArgumentError('missing');
+        schedule = GoalSchedule.calculate(
+          currentKg: _number(_weight.text)!,
+          targetKg: _number(_target.text)!,
+          targetDate: _deadline!,
+        );
+        if (schedule.requestedPace * _pace <= 0)
+          throw ArgumentError('direction');
+      } on ArgumentError {
+        setState(
+              () => _error = t(
+            'Set a matching target weight and a future date (within 3 years).',
+            'A határidőhöz adj meg a cél irányának megfelelő célsúlyt és jövőbeli dátumot (3 éven belül).',
+            'Pentru termen, introdu o greutate țintă în direcția aleasă și o dată viitoare (în 3 ani).',
+          ),
+        );
+        return null;
+      }
+    }
     final p = widget.initialProfile.copyWith(
       gender: _gender,
       heightCm: _number(_height.text)!.round(),
@@ -184,7 +247,14 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
       clearTargetWeight: _target.text.trim().isEmpty,
       age: _number(_age.text)!.round(),
       activityLevel: _activity,
-      paceKgPerWeek: _pace,
+      paceKgPerWeek: schedule?.boundedPace ?? _pace,
+      macroStyle: _macroStyle,
+      proteinPerKg: _proteinPerKg,
+      requestedGoalDate: schedule == null
+          ? null
+          : GoalSchedule.dateKey(schedule.targetDate),
+      requestedGoalPace: schedule?.requestedPace,
+      clearGoalSchedule: schedule == null,
       mealsPerDay: _meals,
       waterGoalMl: _number(_water.text)?.round() ?? 0,
       bodyFatPercent: _number(_bodyFat.text),
@@ -403,19 +473,235 @@ class _ProfileSettingsFormState extends State<ProfileSettingsForm> {
           }),
         ),
         const SizedBox(height: 20),
+        TextButton.icon(
+          key: const Key('activity-guide'),
+          onPressed: _saving
+              ? null
+              : () async {
+            final activity = await showActivityGuide(
+              context,
+              lang: widget.initialProfile.lang,
+              selected: _activity,
+            );
+            if (mounted && activity != null)
+              setState(() {
+                _activity = activity;
+                _preview = null;
+              });
+          },
+          icon: const Icon(Icons.info_outline_rounded),
+          label: Text(
+            t(
+              'Help me choose activity',
+              'Segítség az aktivitás kiválasztásához',
+              'Ajutor pentru alegerea activității',
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
         WeeklyPaceControl(
           key: _goalSection,
           lang: widget.initialProfile.lang,
           value: _pace,
           goalSelected: _goalSelected,
+          showPace: _goalMethod == 'pace',
           onChanged: _saving
               ? null
               : (value) => setState(() {
             _pace = value;
             _goalSelected = true;
+            if (value == 0) _goalMethod = 'pace';
             _preview = null;
           }),
         ),
+        if (_goalSelected && _pace != 0) ...[
+          const SizedBox(height: 16),
+          AppChoiceGroup<String>(
+            segments: [
+              ButtonSegment(
+                value: 'pace',
+                label: Text(t('Weekly pace', 'Heti ütem', 'Ritm săptămânal')),
+              ),
+              ButtonSegment(
+                value: 'date',
+                label: Text(
+                  t('Time or date', 'Időtartam / dátum', 'Durată / dată'),
+                ),
+              ),
+            ],
+            selected: {_goalMethod},
+            onSelectionChanged: _saving
+                ? null
+                : (s) => setState(() {
+              _goalMethod = s.first;
+              _preview = null;
+            }),
+          ),
+          if (_goalMethod == 'date') ...[
+            const SizedBox(height: 16),
+            TextFormField(
+              key: const Key('goal-duration-weeks'),
+              controller: _weeks,
+              enabled: !_saving,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: t(
+                  'In how many weeks?',
+                  'Hány hét alatt?',
+                  'În câte săptămâni?',
+                ),
+                helperText: t(
+                  'Enter a duration, or choose a date below. A target weight is needed for this mode.',
+                  'Adj meg időtartamot, vagy válassz lent dátumot. Ehhez a módhoz célsúly szükséges.',
+                  'Introdu durata sau alege o dată mai jos. Acest mod necesită greutatea țintă.',
+                ),
+              ),
+              validator: (text) {
+                if (text == null || text.trim().isEmpty) return null;
+                final n = _number(text);
+                return n == null || !n.isFinite || n < 1 || n > 156
+                    ? t(
+                  'Use 1–156 weeks.',
+                  '1–156 hetet adj meg.',
+                  'Introdu 1–156 săptămâni.',
+                )
+                    : null;
+              },
+              onChanged: (text) {
+                final n = _number(text);
+                setState(() {
+                  if (n != null && n.isFinite && n >= 1 && n <= 156) {
+                    final today = GoalSchedule.calendarDay(DateTime.now());
+                    _deadline = today.add(Duration(days: (n * 7).round()));
+                  }
+                  _preview = null;
+                });
+              },
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              key: const Key('choose-goal-date'),
+              onPressed: _saving
+                  ? null
+                  : () async {
+                final today = DateUtils.dateOnly(DateTime.now()),
+                    first = DateUtils.dateOnly(
+                      DateTime.now(),
+                    ).add(const Duration(days: 1));
+                final last = today.add(const Duration(days: 1095));
+                final initial =
+                _deadline != null &&
+                    _deadline!.isAfter(today) &&
+                    !_deadline!.isAfter(last)
+                    ? DateTime(
+                  _deadline!.year,
+                  _deadline!.month,
+                  _deadline!.day,
+                )
+                    : today.add(const Duration(days: 84));
+                final chosen = await showDatePicker(
+                  context: context,
+                  initialDate: initial,
+                  firstDate: first,
+                  lastDate: last,
+                );
+                if (mounted && chosen != null)
+                  setState(() {
+                    _deadline = chosen;
+                    _weeks.clear();
+                    _preview = null;
+                  });
+              },
+              icon: const Icon(Icons.event_outlined),
+              label: Text(
+                _deadline == null
+                    ? t(
+                  'Choose target date',
+                  'Céldátum kiválasztása',
+                  'Alege data țintă',
+                )
+                    : '${t('Desired date', 'Kívánt időpont', 'Data dorită')}: ${GoalSchedule.dateKey(_deadline!)}',
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              t(
+                'The date is a planning estimate. If the required pace is too fast, the app keeps its calorie limits and shows a later estimate.',
+                'A dátum tervezési becslés. Túl gyors kérésnél az app megtartja a kalóriakorlátokat, és későbbi becsült időpontot mutat.',
+                'Data este o estimare de planificare. Dacă ritmul cerut este prea rapid, aplicația păstrează limitele calorice și arată o estimare mai târzie.',
+              ),
+            ),
+          ],
+        ],
+        const SizedBox(height: 20),
+        MacroStylePicker(
+          key: const Key('macro-style'),
+          lang: widget.initialProfile.lang,
+          value: _macroStyle,
+          onChanged: _saving
+              ? null
+              : (value) => setState(() {
+            _macroStyle = value;
+            _preview = null;
+          }),
+        ),
+        if (widget.initialProfile.useManualTargets)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              t(
+                'Your saved daily gram targets are active. These calculation settings are saved for calculated mode. Switch modes under Daily targets.',
+                'A saját napi grammcéljaid aktívak. Ezeket a számítási beállításokat a számított módhoz mentjük. Váltani a Napi céloknál tudsz.',
+                'Țintele tale zilnice în grame sunt active. Aceste setări sunt păstrate pentru modul calculat. Schimbă modul la Obiective zilnice.',
+              ),
+            ),
+          ),
+        if (_macroStyle == 'protein_focus') ...[
+          const SizedBox(height: 16),
+          AppSelectField<double>(
+            key: const Key('protein-per-kg'),
+            lang: widget.initialProfile.lang,
+            initialValue: _proteinPerKg,
+            decoration: InputDecoration(
+              labelText: t(
+                'Protein per kg of current weight',
+                'Fehérje a jelenlegi testsúly kg-jára',
+                'Proteine per kg de greutate actuală',
+              ),
+            ),
+            items: [
+              for (final n in (<double>{
+                1.2,
+                1.4,
+                1.6,
+                1.8,
+                2.0,
+                2.2,
+                _proteinPerKg,
+              }.toList()..sort()))
+                DropdownMenuItem(
+                  value: n,
+                  child: Text('${n.toStringAsFixed(1)} g / kg'),
+                ),
+            ],
+            onChanged: _saving
+                ? null
+                : (n) => setState(() {
+              _proteinPerKg = n!;
+              _preview = null;
+            }),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            t(
+              'Editable planning choice, initially 1.6 g/kg. Higher values are mainly used with resistance training. The app caps protein at 35% of the calorie budget.',
+              'Állítható tervezési érték, kezdetben 1,6 g/kg. A magasabb értékeket főleg erőedzés mellett használják. Az app a keret 35%-ában korlátozza a fehérjét.',
+              'Valoare editabilă de planificare, inițial 1,6 g/kg. Valorile mai mari se folosesc mai ales cu antrenamente de forță. Aplicația limitează proteinele la 35% din calorii.',
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         Text(t('Meals per day', 'Étkezések naponta', 'Mese pe zi')),
         const SizedBox(height: 8),

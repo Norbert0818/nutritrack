@@ -4,11 +4,18 @@ class CustomRecipeIngredient {
   final String name;
   final double grams;
   final NutritionValues per100g;
-  const CustomRecipeIngredient(this.name, this.grams, this.per100g);
+  final String? sourceNote;
+  const CustomRecipeIngredient(
+      this.name,
+      this.grams,
+      this.per100g, {
+        this.sourceNote,
+      });
   Map<String, dynamic> toJson() => {
     'name': name,
     'grams': grams,
     'per100g': nutritionJson(per100g),
+    'source_note': sourceNote,
   };
   factory CustomRecipeIngredient.fromJson(Map<String, dynamic> json) =>
       CustomRecipeIngredient(
@@ -16,6 +23,7 @@ class CustomRecipeIngredient {
         (json['grams'] as num).toDouble(),
         NutritionValues.tryParse(json['per100g']) ??
             (throw const FormatException('Invalid ingredient nutrition')),
+        sourceNote: json['source_note'] as String?,
       );
 }
 
@@ -112,9 +120,9 @@ class CustomRecipe {
             ),
             grams: ingredient.grams,
             nutritionPer100g: ingredient.per100g,
-            nutritionSource: 'user_input',
+            nutritionSource: ingredient.sourceNote ?? 'user_input',
             portionGroup: 'mixed',
-            weightState: 'as_sold',
+            weightState: 'unspecified',
           ),
       ],
       steps: steps.trim().isEmpty
