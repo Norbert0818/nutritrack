@@ -11,6 +11,8 @@ import '../../core/ui/app_theme.dart';
 import '../../core/ui/motion.dart';
 import '../../core/utils/diary_food.dart';
 import '../../data/local/app_providers.dart';
+import '../../data/local/community_product_providers.dart';
+import 'food_source_info.dart';
 import '../../data/models/models.dart';
 import '../../data/models/food_reference.dart';
 
@@ -32,6 +34,7 @@ class _ProductFormState extends ConsumerState<ProductForm> {
   // kcal, protein, carbs, fat, saturated fat, sugars, fibre, salt.
   final _values = List.generate(8, (_) => TextEditingController());
   String _unit = 'g';
+  late final String _draftId, _ownerScope;
   bool _saving = false;
   String? _error;
   String _num(num value) =>
@@ -39,6 +42,8 @@ class _ProductFormState extends ConsumerState<ProductForm> {
   @override
   void initState() {
     super.initState();
+    _draftId = widget.initial?.id ?? const Uuid().v4();
+    _ownerScope = ref.read(hiveCacheProvider).scope;
     final food = widget.initial;
     _name.text = food?.title ?? '';
     _brand.text = food?.storeHint ?? '';
@@ -175,9 +180,9 @@ class _ProductFormState extends ConsumerState<ProductForm> {
                               const SizedBox(height: 8),
                               Text(
                                 l(
-                                  'Copy the values from the package per 100 g or 100 ml. The chosen portion will scale every value.',
-                                  'Másold be a csomagolás 100 g-ra vagy 100 ml-re megadott értékeit. Az adag kiválasztásakor minden érték arányosan változik.',
-                                  'Copiază valorile de pe ambalaj pentru 100 g sau 100 ml. Porția aleasă va recalcula proporțional fiecare valoare.',
+                                  'Enter the package values per 100 g or 100 ml. When signed in, saving also shares this label so others can reuse it. Your private note is not shared.',
+                                  'A csomagolás 100 g-ra vagy 100 ml-re megadott értékeit írd be. Bejelentkezve a mentés a közös terméktárba is feltölti a címkét, így más is használhatja. A megjegyzésed nem nyilvános.',
+                                  'Introdu valorile de pe ambalaj la 100 g sau 100 ml. Când ești autentificat, salvarea partajează eticheta pentru a o folosi și ceilalți. Nota personală nu se partajează.',
                                 ),
                               ),
                             ],
@@ -327,13 +332,14 @@ class _ProductFormState extends ConsumerState<ProductForm> {
                           FocusScope.of(context).unfocus();
                           if (!_form.currentState!.validate()) return;
                           final scope = ref.read(hiveCacheProvider).scope;
+                          if (scope != _ownerScope) return;
                           final products = ref.read(
                             customFoodsProvider.notifier,
                           );
                           double? n(int i) =>
                               DiaryFood.number(_values[i].text);
                           final product = CustomFoodItem(
-                            id: widget.initial?.id ?? const Uuid().v4(),
+                            id: _draftId,
                             title: _name.text.trim(),
                             barcode: _barcode.text.trim().isEmpty
                                 ? null
@@ -363,7 +369,12 @@ class _ProductFormState extends ConsumerState<ProductForm> {
                             _error = null;
                           });
                           try {
-                            await products.saveFood(product);
+                            await ref
+                                .read(productSharingProvider.notifier)
+                                .save(
+                              product,
+                                  () => products.saveFood(product),
+                            );
                             if (mounted &&
                                 ref.read(hiveCacheProvider).scope ==
                                     scope)
@@ -433,6 +444,7 @@ Future<bool?> showProductPortion(
       String slot = 'snack',
       DailyLogEntry? replacing,
       FoodReference? reference,
+      bool shared = false,
     }) => showModalBottomSheet<bool>(
   context: context,
   isScrollControlled: true,
@@ -445,6 +457,7 @@ Future<bool?> showProductPortion(
       slot: slot,
       replacing: replacing,
       reference: reference,
+      shared: shared,
     ),
   ),
 );
@@ -454,6 +467,7 @@ class ProductPortionSheet extends ConsumerStatefulWidget {
   final String date, slot;
   final DailyLogEntry? replacing;
   final FoodReference? reference;
+  final bool shared;
   const ProductPortionSheet({
     super.key,
     required this.food,
@@ -461,6 +475,7 @@ class ProductPortionSheet extends ConsumerStatefulWidget {
     this.slot = 'snack',
     this.replacing,
     this.reference,
+    this.shared = false,
   });
   @override
   ConsumerState<ProductPortionSheet> createState() =>
@@ -516,21 +531,41 @@ class _ProductPortionSheetState extends ConsumerState<ProductPortionSheet> {
             style: const TextStyle(color: NutriColors.muted),
           ),
           const SizedBox(height: 20),
+          if (widget.shared)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                accountText(
+                  lang,
+                  'Community label • entered by a user, not an official nutrition record. Check the package.',
+                  'Közös címkeadat • felhasználó adta meg, nem hivatalos tápértékadat. Ellenőrizd a csomagolást.',
+                  'Etichetă din comunitate • introdusă de un utilizator, nu o înregistrare oficială. Verifică ambalajul.',
+                ),
+              ),
+            ),
           if (widget.food.note?.isNotEmpty == true) ...[
             Text(widget.food.note!),
             const SizedBox(height: 12),
           ],
           if (widget.reference case final reference?) ...[
-            Text('CoFID 2021 · ${reference.sourceCode}\n${reference.en}'),
-            if (reference.note.isNotEmpty) Text(reference.note),
-            Text(
-              accountText(
-                lang,
-                'Weigh the part and preparation described above. All amounts use a 100 g basis, not millilitres.',
-                'A fenti leírás szerinti részt és elkészítési állapotot mérd. Az alap 100 gramm, nem milliliter.',
-                'Cântărește partea și starea de preparare de mai sus. Baza este 100 grame, nu mililitri.',
+            if (reference.detail(lang).isNotEmpty) Text(reference.detail(lang)),
+            TextButton.icon(
+              onPressed: () => showFoodSource(context, lang, food: reference),
+              icon: const Icon(Icons.info_outline, size: 18),
+              label: Text(
+                '${reference.sourceLabel} · ${accountText(lang, 'Details', 'Részletek', 'Detalii')}',
               ),
             ),
+            if (reference.carbBasis == 'total_with_fiber')
+              Text(
+                accountText(
+                  lang,
+                  'USDA carbohydrate includes fibre.',
+                  'Az USDA szénhidrátértéke a rostot is tartalmazza.',
+                  'Glucidele USDA includ fibrele.',
+                ),
+                style: const TextStyle(color: NutriColors.muted),
+              ),
             if (reference.trace.isNotEmpty)
               Text(
                 accountText(
@@ -670,6 +705,7 @@ class _ProductPortionSheetState extends ConsumerState<ProductPortionSheet> {
                     slot: _slot,
                     grams: DiaryFood.number(_grams.text)!,
                   ).copyWith(
+                    source: widget.shared ? 'community' : null,
                     consumed: widget.replacing?.consumed ?? true,
                     fiber: widget.reference?.fiber == null
                         ? null

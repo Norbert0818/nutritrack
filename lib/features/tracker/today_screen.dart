@@ -81,9 +81,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final generating = ref.watch(planGeneratingProvider), lang = profile.lang;
     String t(String key) => FoodStrings.t(lang, key);
     final selected = DateTime.parse(date),
-        first = DateTime.parse(
-          date,
-        ).subtract(Duration(days: DateTime.parse(date).weekday - 1));
+        first = DateTime.parse(date)
+            .subtract(Duration(days: DateTime.parse(date).weekday - 1));
     final days = List.generate(7, (i) => first.add(Duration(days: i)));
     final eaten = logs.where((entry) => entry.consumed).toList();
     final kcal = eaten.fold<int>(0, (sum, entry) => sum + entry.calories);
@@ -235,9 +234,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                                   color:
                                   cache
                                       .loadDailyLogs(
-                                    DateFormat(
-                                      'yyyy-MM-dd',
-                                    ).format(day),
+                                    DateFormat('yyyy-MM-dd')
+                                        .format(day),
                                   )
                                       .isEmpty
                                       ? Colors.transparent
@@ -437,9 +435,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
           const SizedBox(height: 24),
           Text(
             t('diary'),
-            style: Theme.of(
-              context,
-            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+            style: Theme.of(context).textTheme.titleLarge
+                ?.copyWith(fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 14),
           for (final slot in ordered)
@@ -697,9 +694,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
           'Rețetele disponibile nu ating toate țintele. Verifică totalurile jurnalului.',
         )
             : AppStrings.t(profile.lang, 'portion_limits');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
       }
     } catch (_) {
       if (context.mounted)
@@ -729,6 +725,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
           date: date,
           slot: slot,
           replacing: replacingEntry,
+          shared: replacingEntry?.source == 'community',
         );
         return;
       }

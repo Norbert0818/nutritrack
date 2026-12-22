@@ -1,13 +1,15 @@
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
+
 import '../../core/l10n/account_strings.dart';
 import '../../core/l10n/food_strings.dart';
 import '../../data/local/app_providers.dart';
 import '../../data/models/food_reference.dart';
+import 'food_source_info.dart';
 
 List<FoodReference> _parse(String raw) => [
   for (final item in jsonDecode(raw)['foods'] as List)
@@ -16,7 +18,7 @@ List<FoodReference> _parse(String raw) => [
 final baseFoodsProvider = FutureProvider<List<FoodReference>>(
       (ref) async => compute(
     _parse,
-    await rootBundle.loadString('assets/data/basic_foods_cofid_2021.json'),
+    await rootBundle.loadString('assets/data/basic_foods_usda_2026.json'),
   ),
 );
 
@@ -98,15 +100,21 @@ class BaseFoodBrowser extends ConsumerWidget {
         ),
       ),
       data: (foods) {
-        final words = normalizeFoodSearch(
-          query,
-        ).split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toList();
+        final words = normalizeFoodSearch(query)
+            .split(RegExp(r'\s+'))
+            .where((s) => s.isNotEmpty)
+            .toList();
         final filtered = words.isEmpty
-            ? foods
+            ? [...foods]
             : foods.where((food) {
           final haystack = food.searchable;
           return words.every(haystack.contains);
         }).toList();
+        filtered.sort(
+              (a, b) => a.name(lang).compareTo(b.name(lang)) != 0
+              ? a.name(lang).compareTo(b.name(lang))
+              : a.detail(lang).compareTo(b.detail(lang)),
+        );
         return ListView.builder(
           key: const ValueKey('base-food-list'),
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
@@ -119,50 +127,24 @@ class BaseFoodBrowser extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      '${filtered.length} / ${foods.length} · CoFID 2021 · 100 g',
+                      '${filtered.length} / ${foods.length} · USDA 2026 · 100 g',
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                     Text(
                       t(
-                        'Per 100 g of the described food. Choose raw or cooked to match what you weighed.',
-                        '100 g a leírt ételből. A lemért állapot szerint válassz: nyers vagy főtt.',
-                        'La 100 g de aliment descris. Alege crud sau gătit, în funcție de ce ai cântărit.',
+                        'Choose raw or cooked to match what you weighed.',
+                        'A lemért állapot szerint válassz: nyers vagy főtt/sült.',
+                        'Alege crud sau gătit, după ce ai cântărit.',
                       ),
                     ),
-                    TextButton(
-                      onPressed: () => showDialog<void>(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: Text(
-                            t('Data source', 'Adatforrás', 'Sursa datelor'),
-                          ),
-                          content: const SingleChildScrollView(
-                            child: SelectableText(
-                              'Public Health England · CoFID 2021\nCrown copyright 2021.\nContains public sector information licensed under the Open Government Licence v3.0.\n\nhttps://www.gov.uk/government/publications/composition-of-foods-integrated-dataset-cofid\n\nhttps://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/',
-                            ),
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => launchUrl(
-                                Uri.parse(
-                                  'https://www.gov.uk/government/publications/composition-of-foods-integrated-dataset-cofid',
-                                ),
-                                mode: LaunchMode.externalApplication,
-                              ),
-                              child: Text(t('Source', 'Forrás', 'Sursă')),
-                            ),
-                            TextButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: Text(t('Close', 'Bezárás', 'Închide')),
-                            ),
-                          ],
-                        ),
-                      ),
-                      child: Text(
+                    TextButton.icon(
+                      onPressed: () => showFoodSource(context, lang),
+                      icon: const Icon(Icons.info_outline, size: 18),
+                      label: Text(
                         t(
-                          'Source and licence',
-                          'Forrás és licenc',
-                          'Sursă și licență',
+                          'About these values',
+                          'Az értékekről',
+                          'Despre aceste valori',
                         ),
                       ),
                     ),
@@ -173,10 +155,11 @@ class BaseFoodBrowser extends ConsumerWidget {
               );
             final food = filtered[index - 1];
             return Card(
+              margin: const EdgeInsets.only(bottom: 10),
               child: ListTile(
                 title: Text(food.name(lang)),
                 subtitle: Text(
-                  '${food.name(lang) == food.en ? '' : '${food.en}\n'}'
+                  '${food.detail(lang).isEmpty ? '' : '${food.detail(lang)}\n'}'
                       '${FoodStrings.nutrients(food.per100g)} / 100 g${food.trace.isEmpty ? '' : ' · ≈'}',
                 ),
                 isThreeLine: false,

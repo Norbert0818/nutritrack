@@ -16,6 +16,7 @@ import '../../data/models/models.dart';
 import '../products/product_forms.dart';
 import '../products/products_screen.dart';
 import '../products/base_food_browser.dart';
+import '../products/community_products.dart';
 import '../../data/models/food_reference.dart';
 import '../planner/custom_recipes_screen.dart';
 import '../photo_ai/photo_ai_screen.dart';
@@ -160,10 +161,24 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (final i in [3, 0, 1, 2])
+                      for (final i in [3, 0, 4, 1, 2])
                         ChoiceChip(
                           label: Text(
-                            i == 3
+                            i == 4
+                                ? accountText(
+                              lang,
+                              'My products',
+                              'Saját termékek',
+                              'Produsele mele',
+                            )
+                                : i == 0
+                                ? accountText(
+                              lang,
+                              'Community',
+                              'Közös termékek',
+                              'Comunitate',
+                            )
+                                : i == 3
                                 ? accountText(
                               lang,
                               'Basic foods',
@@ -213,6 +228,21 @@ class _AddFoodScreenState extends ConsumerState<AddFoodScreen> {
             replacing: widget.replacing,
           )
               : _tab == 0
+              ? CommunityProductsBrowser(
+            query: _query,
+            onSelected: (food) async {
+              final saved = await showProductPortion(
+                context,
+                food,
+                date: widget.date,
+                slot: _slot,
+                replacing: widget.replacing,
+                shared: true,
+              );
+              if (saved == true && mounted) Navigator.pop(context);
+            },
+          )
+              : _tab == 4
               ? _products(foods, lang)
               : _recipes(lang),
         ),

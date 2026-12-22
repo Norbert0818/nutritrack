@@ -145,6 +145,14 @@ class HiveCache {
   Future<void> saveActivityData(Map<String, dynamic> data) =>
       _put('activity_v1', jsonEncode(data));
 
+  Map<String, dynamic> loadProductPublications() {
+    final raw = _get('product_publications_v14') as String?;
+    return raw == null ? {} : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  Future<void> saveProductPublications(Map<String, dynamic> data) =>
+      _put('product_publications_v14', jsonEncode(data));
+
   int loadWaterMl(String dateKey) {
     return (_get('water_$dateKey') as int?) ?? 0;
   }

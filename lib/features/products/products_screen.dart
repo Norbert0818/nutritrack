@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:uuid/uuid.dart';
+
 import '../../core/l10n/food_strings.dart';
 import '../../core/ui/app_theme.dart';
 import '../../core/ui/motion.dart';
@@ -9,6 +10,10 @@ import '../../data/local/app_providers.dart';
 import '../../data/models/models.dart';
 import '../../data/services/barcode_service.dart';
 import 'product_forms.dart';
+import 'base_food_browser.dart';
+import 'community_products.dart';
+import '../../core/l10n/account_strings.dart';
+import '../../data/local/community_product_providers.dart';
 
 Future<CustomFoodItem?> scanProduct(BuildContext context, WidgetRef ref) async {
   final lang = ref.read(profileProvider).lang,
@@ -91,9 +96,8 @@ Future<CustomFoodItem?> scanProduct(BuildContext context, WidgetRef ref) async {
       ref.read(hiveCacheProvider).scope != scope)
     return null;
   if (found == null)
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(t('scan_missing'))));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(t('scan_missing'))));
   final draft = found == null
       ? null
       : CustomFoodItem(
@@ -121,6 +125,7 @@ class ProductsScreen extends ConsumerStatefulWidget {
 
 class _ProductsScreenState extends ConsumerState<ProductsScreen> {
   String _query = '';
+  String _mode = 'base';
   @override
   Widget build(BuildContext context) {
     final lang = ref.watch(profileProvider).lang,
@@ -162,18 +167,84 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
       body: Column(
         children: [
           Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final option in [
+                  (
+                  'base',
+                  accountText(
+                    lang,
+                    'Basic foods',
+                    'Alapélelmiszerek',
+                    'Alimente de bază',
+                  ),
+                  ),
+                  (
+                  'community',
+                  accountText(
+                    lang,
+                    'Community',
+                    'Közös termékek',
+                    'Comunitate',
+                  ),
+                  ),
+                  (
+                  'mine',
+                  accountText(
+                    lang,
+                    'My products',
+                    'Saját termékek',
+                    'Produsele mele',
+                  ),
+                  ),
+                ])
+                  ChoiceChip(
+                    label: Text(option.$2),
+                    selected: _mode == option.$1,
+                    onSelected: (_) => setState(() {
+                      _mode = option.$1;
+                      _query = '';
+                    }),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
             child: TextField(
-              key: const Key('search-products'),
+              key: ValueKey('search-products-$_mode'),
               onChanged: (v) => setState(() => _query = v.toLowerCase().trim()),
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search_rounded),
-                hintText: t('search_products'),
+                hintText: t('search_food'),
               ),
             ),
           ),
           Expanded(
-            child: foods.isEmpty
+            child: _mode == 'base'
+                ? BaseFoodBrowser(
+              query: _query,
+              onSelected: (food) => showProductPortion(
+                context,
+                food.asProduct(lang),
+                date: ref.read(selectedDateProvider),
+                reference: food,
+              ),
+            )
+                : _mode == 'community'
+                ? CommunityProductsBrowser(
+              query: _query,
+              onSelected: (food) => showProductPortion(
+                context,
+                food,
+                date: ref.read(selectedDateProvider),
+                shared: true,
+              ),
+            )
+                : foods.isEmpty
                 ? Center(
               child: EmptyPanel(
                 icon: Icons.kitchen_outlined,
@@ -233,7 +304,14 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                             context: context,
                             builder: (dialog) => AlertDialog(
                               title: Text(t('delete_title')),
-                              content: Text(t('delete_note')),
+                              content: Text(
+                                accountText(
+                                  lang,
+                                  'Remove from your list. A label already shared remains available to other users.',
+                                  'A saját listádból törlöd. A már megosztott címke továbbra is elérhető marad másoknak.',
+                                  'Elimini produsul din lista proprie. O etichetă deja partajată rămâne disponibilă celorlalți.',
+                                ),
+                              ),
                               actions: [
                                 TextButton(
                                   onPressed: () =>
@@ -254,11 +332,16 @@ class _ProductsScreenState extends ConsumerState<ProductsScreen> {
                                   scope) {
                             try {
                               await notifier.deleteFood(food.id);
+                              if (mounted &&
+                                  ref.read(hiveCacheProvider).scope ==
+                                      scope)
+                                await ref
+                                    .read(productSharingProvider.notifier)
+                                    .cancel(food.id);
                             } catch (_) {
                               if (context.mounted)
-                                ScaffoldMessenger.of(
-                                  context,
-                                ).showSnackBar(
+                                ScaffoldMessenger.of(context)
+                                    .showSnackBar(
                                   SnackBar(
                                     content: Text(t('save_failed')),
                                   ),

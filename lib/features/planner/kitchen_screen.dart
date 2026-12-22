@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../core/l10n/food_strings.dart';
+import '../../core/l10n/account_strings.dart';
 import '../../core/ui/motion.dart';
 import '../../data/local/app_providers.dart';
 import '../products/product_forms.dart';
@@ -16,6 +18,7 @@ class KitchenScreen extends ConsumerWidget {
     String t(String key) => FoodStrings.t(lang, key);
     return DefaultTabController(
       length: 3,
+      initialIndex: 1,
       animationDuration: motionDuration(context),
       child: Scaffold(
         appBar: AppBar(
@@ -32,7 +35,7 @@ class KitchenScreen extends ConsumerWidget {
             tabAlignment: TabAlignment.start,
             tabs: [
               Tab(text: t('recipes')),
-              Tab(text: t('products')),
+              Tab(text: accountText(lang, 'Foods', 'Élelmiszerek', 'Alimente')),
               Tab(text: t('my_recipes')),
             ],
           ),
