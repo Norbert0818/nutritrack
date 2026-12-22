@@ -44,6 +44,61 @@ class SyncService {
 
   // --- UPLOAD TO CLOUD ---
 
+  static const activityTables = {
+    'definitions': 'activity_definitions',
+    'favorites': 'activity_favorites',
+    'entries': 'activity_entries',
+  };
+
+  Future<bool> upsertActivityRecord(
+      String kind,
+      String id,
+      Map<String, dynamic> data,
+      ) async {
+    final uid = _userId, table = activityTables[kind];
+    if (uid == null) return false;
+    if (table == null || data['id'] != id)
+      throw const FormatException('Invalid activity record');
+    await _supabase.from(table).upsert({
+      'user_id': uid,
+      'id': id,
+      'data': data,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'user_id,id');
+    if (_userId != uid) throw const CloudOwnershipException();
+    return true;
+  }
+
+  Future<Map<String, Map<String, Map<String, dynamic>>>>
+  fetchActivityRecords() async {
+    final uid = _userId;
+    if (uid == null) return {};
+    final result = <String, Map<String, Map<String, dynamic>>>{};
+    for (final entry in activityTables.entries) {
+      final records = <String, Map<String, dynamic>>{};
+      var offset = 0;
+      while (true) {
+        final page = await _supabase
+            .from(entry.value)
+            .select('user_id,id,data')
+            .eq('user_id', uid)
+            .order('id')
+            .range(offset, offset + 999);
+        final owned = _ownedRows(uid, page);
+        for (final row in owned) {
+          final data = Map<String, dynamic>.from(row['data'] as Map);
+          if (data['id'] != row['id'])
+            throw const FormatException('Invalid activity record');
+          records[row['id'] as String] = data;
+        }
+        if (page.length < 1000) break;
+        offset += 1000;
+      }
+      result[entry.key] = records;
+    }
+    return result;
+  }
+
   Future<void> syncProfile(UserProfile profile) async {
     final uid = _userId;
     if (uid == null) return;

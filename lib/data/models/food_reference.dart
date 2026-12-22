@@ -74,6 +74,7 @@ class FoodReference {
     protein: per100g.protein,
     carbs: per100g.carbs,
     fat: per100g.fat,
+    fiber: fiber,
     servingGrams: 100,
     storeHint: 'CoFID 2021 · $sourceCode',
   );

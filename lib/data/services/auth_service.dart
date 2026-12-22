@@ -17,6 +17,18 @@ class AuthAccount {
 class AuthService {
   final SupabaseClient client;
   AuthService(this.client);
+  Future<void> restoreStartupSession() async {
+    final stored = client.auth.currentSession;
+    if (stored == null || !stored.isExpired) return;
+    // Supabase restores the saved session before initialize() returns, but
+    // refreshes an expired token in the background. GoTrue coalesces this
+    // request with its in-flight refresh. Do not render guest setup meanwhile.
+    await client.auth.refreshSession().timeout(const Duration(seconds: 20));
+    if (client.auth.currentSession?.isExpired == true) {
+      throw const AuthException('Session recovery incomplete');
+    }
+  }
+
   AuthAccount? get currentAccount {
     final session = client.auth.currentSession;
     if (session == null ||

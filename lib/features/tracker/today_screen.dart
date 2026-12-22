@@ -16,6 +16,8 @@ import '../../data/local/offer_providers.dart';
 import '../../data/models/models.dart';
 import '../profile/widgets/nutrition_summary.dart';
 import '../profile/daily_targets_screen.dart';
+import '../activity/activity_screen.dart';
+import '../photo_ai/photo_ai_screen.dart';
 import 'widgets/plan_totals_card.dart';
 import '../offers/offer_widgets.dart';
 import '../products/products_screen.dart';
@@ -131,6 +133,22 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         ),
         actions: [
           IconButton(
+            tooltip: 'Photo AI',
+            icon: const Icon(Icons.add_a_photo_outlined),
+            onPressed: () async {
+              if (_navigationBusy) return;
+              _navigationBusy = true;
+              try {
+                await Navigator.push(
+                  context,
+                  AppPageRoute(builder: (_) => PhotoAiScreen(date: date)),
+                );
+              } finally {
+                _navigationBusy = false;
+              }
+            },
+          ),
+          IconButton(
             tooltip: _tr(lang, 'Choose date', 'Dátum választása', 'Alege data'),
             icon: const Icon(Icons.calendar_today_outlined),
             onPressed: () async {
@@ -244,6 +262,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
               title: t('day_balance'),
             ),
           ),
+          const SizedBox(height: 12),
+          ActivitySummaryCard(date: date),
           const SizedBox(height: 12),
           AppReveal(
             order: 1,
@@ -701,6 +721,17 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     _navigationBusy = true;
     final date = ref.read(selectedDateProvider);
     try {
+      final productSnapshot = replacingEntry?.foodPortion?['product'];
+      if (productSnapshot is Map) {
+        await showProductPortion(
+          context,
+          CustomFoodItem.fromJson(Map<String, dynamic>.from(productSnapshot)),
+          date: date,
+          slot: slot,
+          replacing: replacingEntry,
+        );
+        return;
+      }
       final snapshot = replacingEntry?.foodPortion?['food'];
       if (snapshot is Map) {
         final food = FoodReference.fromJson(

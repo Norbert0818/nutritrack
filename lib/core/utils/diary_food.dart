@@ -36,9 +36,16 @@ abstract final class DiaryFood {
       id: id,
       date: date,
       slot: slot,
-      title: '${food.title} ($amount g)',
+      title: '${food.title} ($amount ${food.unit})',
       value: value,
       source: food.barcode == null ? 'custom' : 'barcode',
+    ).copyWith(
+      fiber: food.scaledLabel(food.fiber, grams),
+      foodPortion: {
+        'amount': grams,
+        'unit': food.unit,
+        'product': food.toJson(),
+      },
     );
   }
 

@@ -552,6 +552,13 @@ class CustomFoodItem {
   final int servingGrams;
   final String? storeHint;
 
+  /// Nutrition is expressed per servingGrams units (legacy field name).
+  /// New labels use a basis of 100; ml is never converted to grams.
+  final String unit;
+  final double? portionAmount;
+  final double? fiber, saturatedFat, sugar, salt;
+  final String? note;
+
   const CustomFoodItem({
     required this.id,
     this.barcode,
@@ -562,6 +569,13 @@ class CustomFoodItem {
     required this.fat,
     this.servingGrams = 100,
     this.storeHint,
+    this.unit = 'g',
+    this.portionAmount,
+    this.fiber,
+    this.saturatedFat,
+    this.sugar,
+    this.salt,
+    this.note,
   });
 
   factory CustomFoodItem.fromJson(Map<String, dynamic> json) => CustomFoodItem(
@@ -574,11 +588,22 @@ class CustomFoodItem {
     fat: (json['fat'] as num).toDouble(),
     servingGrams: json['serving_grams'] as int? ?? 100,
     storeHint: json['store_hint'] as String?,
+    unit: json['unit'] as String? ?? 'g',
+    portionAmount: (json['portion_amount'] as num?)?.toDouble(),
+    fiber: (json['fiber'] as num?)?.toDouble(),
+    saturatedFat: (json['saturated_fat'] as num?)?.toDouble(),
+    sugar: (json['sugar'] as num?)?.toDouble(),
+    salt: (json['salt'] as num?)?.toDouble(),
+    note: json['note'] as String?,
   );
 
   NutritionValues get nutrition =>
       NutritionValues(calories.toDouble(), protein, carbs, fat);
   NutritionValues get per100g => nutrition.scaled(100 / servingGrams);
+  NutritionValues get per100 => per100g;
+  double get defaultAmount => portionAmount ?? servingGrams.toDouble();
+  double? scaledLabel(double? value, double amount) =>
+      value == null ? null : value * amount / servingGrams;
   void validate() {
     if (id.isEmpty ||
         title.trim().isEmpty ||
@@ -587,6 +612,18 @@ class CustomFoodItem {
         servingGrams > 100000 ||
         (barcode?.length ?? 0) > 128 ||
         (storeHint?.length ?? 0) > 200 ||
+        !['g', 'ml'].contains(unit) ||
+        (note?.length ?? 0) > 1000 ||
+        (portionAmount != null &&
+            (!portionAmount!.isFinite ||
+                portionAmount! <= 0 ||
+                portionAmount! > 100000)) ||
+        [fiber, saturatedFat, sugar, salt].any(
+              (value) =>
+          value != null && (!value.isFinite || value < 0 || value > 100000),
+        ) ||
+        (saturatedFat != null && saturatedFat! > fat + .000001) ||
+        (sugar != null && sugar! > carbs + .000001) ||
         ![
           calories,
           protein,
@@ -607,5 +644,12 @@ class CustomFoodItem {
     'fat': fat,
     'serving_grams': servingGrams,
     'store_hint': storeHint,
+    'unit': unit,
+    'portion_amount': portionAmount,
+    'fiber': fiber,
+    'saturated_fat': saturatedFat,
+    'sugar': sugar,
+    'salt': salt,
+    'note': note,
   };
 }

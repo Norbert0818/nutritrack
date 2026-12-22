@@ -124,6 +124,9 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
     FocusScope.of(context).unfocus();
     setState(() {
       _loading = true;
+      // Consume the selection before starting the request. Even a failed
+      // attempt needs a new camera/gallery selection, never a repeated tap.
+      _photo = null;
       _error = null;
       _errorReference = null;
       _connectionNotice = null;
@@ -340,52 +343,64 @@ class _PhotoAiScreenState extends ConsumerState<PhotoAiScreen> {
                   gaplessPlayback: true,
                 ),
               ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final size in ['small', 'medium', 'large'])
-                  ChoiceChip(
-                    label: Text(AppStrings.t(lang, 'plate_$size')),
-                    selected: _plate == size,
-                    onSelected: _loading
-                        ? null
-                        : (_) => setState(() => _plate = size),
+            if (_result == null) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final size in ['small', 'medium', 'large'])
+                    ChoiceChip(
+                      label: Text(AppStrings.t(lang, 'plate_$size')),
+                      selected: _plate == size,
+                      onSelected: _loading
+                          ? null
+                          : (_) => setState(() => _plate = size),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _hint,
+                enabled: !_loading,
+                maxLength: 1000,
+                minLines: 1,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  hintText: AppStrings.t(lang, 'hint_placeholder'),
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              FilledButton(
+                key: const Key('analyze-photo'),
+                onPressed:
+                _photo == null ||
+                    _loading ||
+                    _checkingConnection ||
+                    usage?.allowed != true
+                    ? null
+                    : _analyze,
+                child: Text(
+                  _loading
+                      ? t(
+                    'Please wait…',
+                    'Kérlek, várj…',
+                    'Te rugăm să aștepți…',
+                  )
+                      : AppStrings.t(lang, 'analyze_meal'),
+                ),
+              ),
+            ] else
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  t(
+                    'Analysis complete. Review the result below. Select a new photo for another analysis.',
+                    'Az elemzés elkészült. Ellenőrizd az eredményt alább. Új elemzéshez készíts vagy válassz új képet.',
+                    'Analiza este gata. Verifică rezultatul de mai jos. Pentru altă analiză, fă sau selectează o fotografie nouă.',
                   ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _hint,
-              enabled: !_loading,
-              maxLength: 1000,
-              minLines: 1,
-              maxLines: 3,
-              decoration: InputDecoration(
-                hintText: AppStrings.t(lang, 'hint_placeholder'),
-                border: const OutlineInputBorder(),
+                ),
               ),
-            ),
-            FilledButton(
-              key: const Key('analyze-photo'),
-              onPressed:
-              _photo == null ||
-                  _loading ||
-                  _checkingConnection ||
-                  usage?.allowed != true
-                  ? null
-                  : _analyze,
-              child: Text(
-                _loading
-                    ? t(
-                  'Please wait…',
-                  'Kérlek, várj…',
-                  'Te rugăm să aștepți…',
-                )
-                    : AppStrings.t(lang, 'analyze_meal'),
-              ),
-            ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),

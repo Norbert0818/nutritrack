@@ -15,7 +15,7 @@ import 'data/local/auth_providers.dart';
 import 'data/local/app_providers.dart';
 import 'data/services/sync_service.dart';
 import 'features/onboarding/onboarding_screen.dart';
-import 'features/photo_ai/photo_ai_screen.dart';
+import 'features/activity/activity_screen.dart';
 import 'features/planner/kitchen_screen.dart';
 import 'features/profile/profile_screen.dart';
 import 'features/shopping/shopping_screen.dart';
@@ -152,7 +152,8 @@ class NutriTrackApp extends ConsumerWidget {
     );
     final language = ref.watch(profileProvider).lang;
     final linksReady =
-        ref.watch(profileSetupProvider) &&
+        ref.watch(startupSessionProvider).asData != null &&
+            ref.watch(profileSetupProvider) &&
             !ref.watch(accountBootstrapProvider).isLoading;
     return MaterialApp(
       navigatorKey: appNavigatorKey,
@@ -179,15 +180,73 @@ class _AppGate extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final startup = ref.watch(startupSessionProvider);
+    if (startup.isLoading) return const _StartupScreen();
+    if (startup.hasError) {
+      final lang = ref.watch(appLanguageProvider);
+      String t(String en, String hu, String ro) =>
+          accountText(lang, en, hu, ro);
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.lock_clock_outlined, size: 44),
+                    const SizedBox(height: 20),
+                    Text(
+                      t(
+                        'Restoring your account',
+                        'Fiókod visszaállítása',
+                        'Restabilirea contului',
+                      ),
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      t(
+                        'Your saved session could not be refreshed. Reconnect and retry, or sign in again.',
+                        'A mentett munkamenet nem frissült. Kapcsolódj, és próbáld újra, vagy lépj be újra.',
+                        'Sesiunea salvată nu a putut fi reînnoită. Reconectează-te și reîncearcă sau autentifică-te din nou.',
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    FilledButton(
+                      onPressed: () => ref.invalidate(startupSessionProvider),
+                      child: Text(t('Retry', 'Újrapróbálás', 'Reîncearcă')),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        await ref
+                            .read(authControllerProvider.notifier)
+                            .signOut();
+                        if (context.mounted)
+                          ref.invalidate(startupSessionProvider);
+                      },
+                      child: Text(
+                        t('Sign out', 'Kijelentkezés', 'Deconectare'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final account = ref.watch(currentAccountProvider);
     final boot = ref.watch(accountBootstrapProvider);
     final ready = ref.watch(profileSetupProvider);
-    if (account != null && boot.isLoading)
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (account != null && boot.isLoading) return const _StartupScreen();
     if (account != null &&
         boot.hasError &&
         (boot.error is CloudOwnershipException ||
-            ref.watch(hiveCacheProvider).hasUnverifiedProfile)) {
+            !ref.watch(hiveCacheProvider).hasSavedProfile)) {
       final lang = ref.watch(appLanguageProvider);
       String t(String en, String hu, String ro) =>
           accountText(lang, en, hu, ro);
@@ -209,10 +268,16 @@ class _AppGate extends ConsumerWidget {
                   Text(
                     boot.error is CloudOwnershipException
                         ? accountMessage(lang, 'cloud_account_mismatch')
-                        : t(
+                        : ref.watch(hiveCacheProvider).hasUnverifiedProfile
+                        ? t(
                       'Your previously saved profile could not be verified against this account. It is still stored. Connect and retry to load your own cloud profile.',
                       'A korábban mentett profil nem ellenőrizhető ehhez a fiókhoz. Továbbra is tárolva van. Kapcsolódj, és töltsd be újra a saját felhőprofilodat.',
                       'Profilul salvat anterior nu a putut fi verificat pentru acest cont. Rămâne stocat. Conectează-te și reîncearcă încărcarea profilului tău din cloud.',
+                    )
+                        : t(
+                      'Your account profile could not be loaded. Reconnect and retry before changing your personal details.',
+                      'A fiókod profilját nem sikerült betölteni. Kapcsolódj, és próbáld újra a személyes adataid módosítása előtt.',
+                      'Profilul contului nu a putut fi încărcat. Reconectează-te și reîncearcă înainte de a modifica datele personale.',
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -247,6 +312,32 @@ class _AppGate extends ConsumerWidget {
     }
     return MainShell(key: ValueKey('main:${account?.id ?? 'guest'}'));
   }
+}
+
+class _StartupScreen extends StatelessWidget {
+  const _StartupScreen();
+  @override
+  Widget build(BuildContext context) => const Scaffold(
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.spa_outlined, size: 48, color: NutriColors.primary),
+          SizedBox(height: 20),
+          Text(
+            'NutriTrack',
+            style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800),
+          ),
+          SizedBox(height: 24),
+          SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class MainShell extends ConsumerStatefulWidget {
@@ -287,7 +378,7 @@ class _MainShellState extends ConsumerState<MainShell>
     TodayScreen(),
     KitchenScreen(),
     ShoppingScreen(),
-    PhotoAiScreen(),
+    ActivityScreen(),
     ProfileScreen(),
   ];
 
@@ -346,11 +437,9 @@ class _MainShellState extends ConsumerState<MainShell>
                 : AppStrings.t(lang, 'tab_shopping'),
           ),
           NavigationDestination(
-            icon: const Icon(Icons.camera_alt_outlined),
-            selectedIcon: const Icon(Icons.camera_alt_rounded),
-            label: compact
-                ? short('Photo', 'AI fotó', 'Foto AI')
-                : AppStrings.t(lang, 'tab_photo_ai'),
+            icon: const Icon(Icons.directions_run_outlined),
+            selectedIcon: const Icon(Icons.directions_run_rounded),
+            label: short('Movement', 'Mozgás', 'Mișcare'),
           ),
           NavigationDestination(
             icon: const Icon(Icons.person_outline_rounded),

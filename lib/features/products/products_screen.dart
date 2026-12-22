@@ -340,9 +340,17 @@ class ProductTile extends StatelessWidget {
                   ),
                 ),
               Text(
-                '${FoodStrings.number(food.per100g.kcal)} kcal / 100 g',
+                '${FoodStrings.number(food.per100.kcal)} kcal / 100 ${food.unit}',
                 style: const TextStyle(color: NutriColors.muted, fontSize: 12),
               ),
+              if (food.portionAmount != null)
+                Text(
+                  '${FoodStrings.number(food.defaultAmount)} ${food.unit} · ${FoodStrings.number(food.nutrition.kcal * food.defaultAmount / food.servingGrams)} kcal',
+                  style: const TextStyle(
+                    color: NutriColors.primary,
+                    fontSize: 12,
+                  ),
+                ),
             ],
           ),
         ),

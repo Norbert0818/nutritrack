@@ -26,10 +26,16 @@ class _ProductFormState extends ConsumerState<ProductForm> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController(),
       _brand = TextEditingController(),
-      _barcode = TextEditingController();
-  final _values = List.generate(4, (_) => TextEditingController());
+      _barcode = TextEditingController(),
+      _portion = TextEditingController(),
+      _note = TextEditingController();
+  // kcal, protein, carbs, fat, saturated fat, sugars, fibre, salt.
+  final _values = List.generate(8, (_) => TextEditingController());
+  String _unit = 'g';
   bool _saving = false;
   String? _error;
+  String _num(num value) =>
+      value.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '');
   @override
   void initState() {
     super.initState();
@@ -37,19 +43,32 @@ class _ProductFormState extends ConsumerState<ProductForm> {
     _name.text = food?.title ?? '';
     _brand.text = food?.storeHint ?? '';
     _barcode.text = food?.barcode ?? widget.barcode ?? '';
+    _note.text = food?.note ?? '';
+    _unit = food?.unit ?? 'g';
     if (food != null) {
-      final n = food.per100g;
-      final values = [n.kcal, n.protein, n.carbs, n.fat];
-      for (var i = 0; i < 4; i++)
-        _values[i].text = values[i]
-            .toStringAsFixed(4)
-            .replaceFirst(RegExp(r'\.?0+$'), '');
+      final n = food.per100;
+      final values = <num?>[
+        n.kcal,
+        n.protein,
+        n.carbs,
+        n.fat,
+        food.scaledLabel(food.saturatedFat, 100),
+        food.scaledLabel(food.sugar, 100),
+        food.scaledLabel(food.fiber, 100),
+        food.scaledLabel(food.salt, 100),
+      ];
+      for (var i = 0; i < values.length; i++) {
+        _values[i].text = values[i] == null ? '' : _num(values[i]!);
+      }
+      if (food.portionAmount != null) _portion.text = _num(food.portionAmount!);
     }
   }
 
   @override
   void dispose() {
-    for (final c in [_name, _brand, _barcode, ..._values]) c.dispose();
+    for (final c in [_name, _brand, _barcode, _portion, _note, ..._values]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -60,143 +79,319 @@ class _ProductFormState extends ConsumerState<ProductForm> {
         .watch(customFoodsProvider)
         .any((food) => food.id == widget.initial?.id);
     String t(String key) => FoodStrings.t(lang, key);
+    String l(String en, String hu, String ro) => accountText(lang, en, hu, ro);
+    final labels = [
+      'kcal',
+      t('protein'),
+      t('carbs'),
+      t('fat'),
+      l('of which saturates', 'ebből telített zsír', 'din care saturate'),
+      l('of which sugars', 'ebből cukrok', 'din care zaharuri'),
+      l('Fibre', 'Rost', 'Fibre'),
+      l('Salt', 'Só', 'Sare'),
+    ];
+    Widget nutrient(int i) => Padding(
+      padding: EdgeInsets.only(bottom: 16, left: i == 4 || i == 5 ? 12 : 0),
+      child: TextFormField(
+        key: Key('product-nutrient-$i'),
+        controller: _values[i],
+        enabled: !_saving,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        textInputAction: TextInputAction.next,
+        decoration: InputDecoration(
+          labelText: '${labels[i]}${i < 4 ? ' *' : ''}',
+          suffixText: i == 0 ? 'kcal' : 'g',
+          helperText: i < 4
+              ? null
+              : l(
+            'Optional • blank = unknown',
+            'Nem kötelező • üres = ismeretlen',
+            'Opțional • gol = necunoscut',
+          ),
+        ),
+        validator: (text) {
+          if (i >= 4 && (text?.trim().isEmpty ?? true)) return null;
+          final value = DiaryFood.number(text ?? '');
+          if (value == null ||
+              !value.isFinite ||
+              value < 0 ||
+              value >
+                  (i == 0
+                      ? 5000
+                      : _unit == 'g'
+                      ? 100
+                      : 1000))
+            return t('invalid');
+          final parent = i == 4
+              ? DiaryFood.number(_values[3].text)
+              : i == 5
+              ? DiaryFood.number(_values[2].text)
+              : null;
+          if (parent != null && value > parent)
+            return l(
+              'Cannot exceed ${i == 4 ? t('fat') : t('carbs')}.',
+              'Nem lehet több, mint a(z) ${i == 4 ? t('fat') : t('carbs')}.',
+              'Nu poate depăși ${i == 4 ? t('fat') : t('carbs')}.',
+            );
+          return null;
+        },
+      ),
+    );
     return Scaffold(
       appBar: AppBar(title: Text(t(editing ? 'edit_product' : 'new_product'))),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Form(
-          key: _form,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AppReveal(
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+      body: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 620),
+              child: Form(
+                key: _form,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AppReveal(
+                      child: Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(
+                                Icons.inventory_2_outlined,
+                                color: NutriColors.primary,
+                                size: 32,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                l(
+                                  'Your product, your label',
+                                  'Saját termék, pontos címkeadatok',
+                                  'Produsul tău, valorile de pe etichetă',
+                                ),
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                l(
+                                  'Copy the values from the package per 100 g or 100 ml. The chosen portion will scale every value.',
+                                  'Másold be a csomagolás 100 g-ra vagy 100 ml-re megadott értékeit. Az adag kiválasztásakor minden érték arányosan változik.',
+                                  'Copiază valorile de pe ambalaj pentru 100 g sau 100 ml. Porția aleasă va recalcula proporțional fiecare valoare.',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                    TextFormField(
+                      key: const Key('product-name'),
+                      controller: _name,
+                      enabled: !_saving,
+                      maxLength: 180,
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(
+                        labelText: '${t('name')} *',
+                        hintText: 'Orez cu pui',
+                      ),
+                      validator: (v) =>
+                      v?.trim().isNotEmpty == true ? null : t('required'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      key: const Key('product-brand'),
+                      controller: _brand,
+                      enabled: !_saving,
+                      maxLength: 200,
+                      decoration: InputDecoration(
+                        labelText: t('brand'),
+                        hintText: 'Auchan',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      l(
+                        'Nutrition per 100',
+                        'Tápérték 100 egységre',
+                        'Valori nutriționale la 100',
+                      ),
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
                       children: [
-                        const Icon(
-                          Icons.inventory_2_outlined,
-                          color: NutriColors.secondary,
-                          size: 32,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          t('label'),
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                        const SizedBox(height: 8),
-                        Text(t('label_note')),
+                        for (final unit in ['g', 'ml'])
+                          ChoiceChip(
+                            key: Key('product-unit-$unit'),
+                            label: Text('100 $unit'),
+                            selected: _unit == unit,
+                            onSelected: _saving
+                                ? null
+                                : (_) => setState(() => _unit = unit),
+                          ),
                       ],
                     ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              TextFormField(
-                key: const Key('product-name'),
-                controller: _name,
-                maxLength: 180,
-                decoration: InputDecoration(labelText: t('name')),
-                validator: (v) =>
-                v?.trim().isNotEmpty == true ? null : t('required'),
-              ),
-              TextFormField(
-                key: const Key('product-brand'),
-                controller: _brand,
-                maxLength: 200,
-                decoration: InputDecoration(labelText: t('brand')),
-              ),
-              const SizedBox(height: 12),
-              for (var i = 0; i < 4; i++)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: TextFormField(
-                    key: Key('product-nutrient-$i'),
-                    controller: _values[i],
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                    const SizedBox(height: 12),
+                    Text(
+                      l(
+                        'Use the unit printed on the label. Switching the unit does not convert the numbers.',
+                        'A címke mértékegységét válaszd. A váltás nem számítja át a beírt számokat.',
+                        'Alege unitatea de pe etichetă. Schimbarea unității nu convertește numerele introduse.',
+                      ),
+                      style: const TextStyle(color: NutriColors.muted),
                     ),
-                    decoration: InputDecoration(
-                      labelText: i == 0
-                          ? 'kcal / 100 g'
-                          : '${t(['protein', 'carbs', 'fat'][i - 1])} / 100 g',
+                    const SizedBox(height: 20),
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+                        child: Column(
+                          children: [
+                            for (final i in [0, 3, 4, 2, 5, 6, 1, 7])
+                              nutrient(i),
+                          ],
+                        ),
+                      ),
                     ),
-                    validator: (text) {
-                      final value = DiaryFood.number(text ?? '');
-                      return value != null &&
-                          value.isFinite &&
-                          value >= 0 &&
-                          value <= (i == 0 ? 5000 : 1000)
+                    const SizedBox(height: 24),
+                    TextFormField(
+                      key: const Key('product-serving'),
+                      controller: _portion,
+                      enabled: !_saving,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: l(
+                          'One portion (optional)',
+                          'Egy adag mérete (nem kötelező)',
+                          'Mărimea unei porții (opțional)',
+                        ),
+                        suffixText: _unit,
+                        helperText: l(
+                          'For example 300. Blank uses 100.',
+                          'Például 300. Üresen 100 az alap.',
+                          'De exemplu 300. Dacă rămâne gol, se folosește 100.',
+                        ),
+                      ),
+                      validator: (v) =>
+                      (v?.trim().isEmpty ?? true) ||
+                          DiaryFood.validAmount(DiaryFood.number(v!))
                           ? null
-                          : t('invalid');
-                    },
-                  ),
+                          : t('amount_invalid'),
+                    ),
+                    const SizedBox(height: 20),
+                    TextFormField(
+                      key: const Key('product-barcode'),
+                      controller: _barcode,
+                      enabled: !_saving,
+                      maxLength: 128,
+                      decoration: InputDecoration(labelText: t('barcode')),
+                    ),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      key: const Key('product-note'),
+                      controller: _note,
+                      enabled: !_saving,
+                      maxLength: 1000,
+                      minLines: 2,
+                      maxLines: 4,
+                      decoration: InputDecoration(
+                        labelText: l(
+                          'Note (optional)',
+                          'Megjegyzés (nem kötelező)',
+                          'Notă (opțional)',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Text(
+                          _error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                    PressScale(
+                      child: FilledButton.icon(
+                        key: const Key('save-product'),
+                        onPressed: _saving
+                            ? null
+                            : () async {
+                          FocusScope.of(context).unfocus();
+                          if (!_form.currentState!.validate()) return;
+                          final scope = ref.read(hiveCacheProvider).scope;
+                          final products = ref.read(
+                            customFoodsProvider.notifier,
+                          );
+                          double? n(int i) =>
+                              DiaryFood.number(_values[i].text);
+                          final product = CustomFoodItem(
+                            id: widget.initial?.id ?? const Uuid().v4(),
+                            title: _name.text.trim(),
+                            barcode: _barcode.text.trim().isEmpty
+                                ? null
+                                : _barcode.text.trim(),
+                            storeHint: _brand.text.trim().isEmpty
+                                ? null
+                                : _brand.text.trim(),
+                            calories: n(0)!,
+                            protein: n(1)!,
+                            carbs: n(2)!,
+                            fat: n(3)!,
+                            servingGrams: 100,
+                            unit: _unit,
+                            portionAmount: DiaryFood.number(
+                              _portion.text,
+                            ),
+                            saturatedFat: n(4),
+                            sugar: n(5),
+                            fiber: n(6),
+                            salt: n(7),
+                            note: _note.text.trim().isEmpty
+                                ? null
+                                : _note.text.trim(),
+                          );
+                          setState(() {
+                            _saving = true;
+                            _error = null;
+                          });
+                          try {
+                            await products.saveFood(product);
+                            if (mounted &&
+                                ref.read(hiveCacheProvider).scope ==
+                                    scope)
+                              Navigator.pop(context, product);
+                          } catch (_) {
+                            if (mounted)
+                              setState(() {
+                                _saving = false;
+                                _error = t('save_failed');
+                              });
+                          }
+                        },
+                        icon: _saving
+                            ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                          ),
+                        )
+                            : const Icon(Icons.check_rounded),
+                        label: Text(t('save_product')),
+                      ),
+                    ),
+                  ],
                 ),
-              TextFormField(
-                key: const Key('product-barcode'),
-                controller: _barcode,
-                maxLength: 128,
-                decoration: InputDecoration(labelText: t('barcode')),
               ),
-              const SizedBox(height: 12),
-              if (_error != null)
-                Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              PressScale(
-                child: FilledButton.icon(
-                  key: const Key('save-product'),
-                  onPressed: _saving
-                      ? null
-                      : () async {
-                    if (!_form.currentState!.validate()) return;
-                    final scope = ref.read(hiveCacheProvider).scope;
-                    final products = ref.read(
-                      customFoodsProvider.notifier,
-                    );
-                    final values = _values
-                        .map((c) => DiaryFood.number(c.text)!)
-                        .toList();
-                    final product = CustomFoodItem(
-                      id: widget.initial?.id ?? const Uuid().v4(),
-                      title: _name.text.trim(),
-                      barcode: _barcode.text.trim().isEmpty
-                          ? null
-                          : _barcode.text.trim(),
-                      storeHint: _brand.text.trim().isEmpty
-                          ? null
-                          : _brand.text.trim(),
-                      calories: values[0],
-                      protein: values[1],
-                      carbs: values[2],
-                      fat: values[3],
-                      servingGrams: 100,
-                    );
-                    setState(() {
-                      _saving = true;
-                      _error = null;
-                    });
-                    try {
-                      await products.saveFood(product);
-                      if (mounted &&
-                          ref.read(hiveCacheProvider).scope == scope)
-                        Navigator.pop(context, product);
-                    } catch (_) {
-                      if (mounted)
-                        setState(() {
-                          _saving = false;
-                          _error = t('save_failed');
-                        });
-                    }
-                  },
-                  icon: const Icon(Icons.check_rounded),
-                  label: Text(t('save_product')),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -281,7 +476,7 @@ class _ProductPortionSheetState extends ConsumerState<ProductPortionSheet> {
   void initState() {
     super.initState();
     _grams.text =
-    '${widget.replacing?.foodPortion?['grams'] ?? widget.food.servingGrams}';
+    '${widget.replacing?.foodPortion?['amount'] ?? widget.replacing?.foodPortion?['grams'] ?? widget.food.defaultAmount}';
     _slot = widget.slot;
   }
 
@@ -317,10 +512,14 @@ class _ProductPortionSheetState extends ConsumerState<ProductPortionSheet> {
           ),
           const SizedBox(height: 6),
           Text(
-            '${widget.date} · ${FoodStrings.nutrients(widget.food.per100g)} / 100 g',
+            '${widget.date} · ${FoodStrings.nutrients(widget.food.per100)} / 100 ${widget.food.unit}',
             style: const TextStyle(color: NutriColors.muted),
           ),
           const SizedBox(height: 20),
+          if (widget.food.note?.isNotEmpty == true) ...[
+            Text(widget.food.note!),
+            const SizedBox(height: 12),
+          ],
           if (widget.reference case final reference?) ...[
             Text('CoFID 2021 · ${reference.sourceCode}\n${reference.en}'),
             if (reference.note.isNotEmpty) Text(reference.note),
@@ -361,7 +560,8 @@ class _ProductPortionSheetState extends ConsumerState<ProductPortionSheet> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
-              labelText: t('amount'),
+              labelText: accountText(lang, 'Amount', 'Mennyiség', 'Cantitate'),
+              suffixText: widget.food.unit,
               errorText: valid ? null : t('amount_invalid'),
             ),
           ),
@@ -372,10 +572,21 @@ class _ProductPortionSheetState extends ConsumerState<ProductPortionSheet> {
             children: [
               for (final amount in [50, 100, 150, 200, 250])
                 ActionChip(
-                  label: Text('$amount g'),
+                  label: Text('$amount ${widget.food.unit}'),
                   onPressed: _saving
                       ? null
                       : () => setState(() => _grams.text = '$amount'),
+                ),
+              if (widget.food.portionAmount != null)
+                ActionChip(
+                  label: Text(
+                    '${accountText(lang, '1 portion', '1 adag', '1 porție')} · ${FoodStrings.number(widget.food.defaultAmount)} ${widget.food.unit}',
+                  ),
+                  onPressed: _saving
+                      ? null
+                      : () => setState(
+                        () => _grams.text = '${widget.food.defaultAmount}',
+                  ),
                 ),
             ],
           ),
@@ -401,6 +612,33 @@ class _ProductPortionSheetState extends ConsumerState<ProductPortionSheet> {
                       FoodStrings.nutrients(value),
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
+                    for (final label in <(String, double?)>[
+                      (
+                      accountText(lang, 'Fibre', 'Rost', 'Fibre'),
+                      widget.food.fiber,
+                      ),
+                      (
+                      accountText(
+                        lang,
+                        'Saturates',
+                        'Telített zsír',
+                        'Grăsimi saturate',
+                      ),
+                      widget.food.saturatedFat,
+                      ),
+                      (
+                      accountText(lang, 'Sugars', 'Cukrok', 'Zaharuri'),
+                      widget.food.sugar,
+                      ),
+                      (
+                      accountText(lang, 'Salt', 'Só', 'Sare'),
+                      widget.food.salt,
+                      ),
+                    ])
+                      if (label.$2 != null)
+                        Text(
+                          '${label.$1}: ${FoodStrings.number(widget.food.scaledLabel(label.$2, grams!)!)} g',
+                        ),
                   ],
                 ),
               ),

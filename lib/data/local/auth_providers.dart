@@ -19,6 +19,10 @@ final authServiceProvider = Provider<AuthService>(
       (ref) => AuthService(Supabase.instance.client),
 );
 
+final startupSessionProvider = FutureProvider<void>(
+      (ref) => ref.read(authServiceProvider).restoreStartupSession(),
+);
+
 class AccountState {
   final AuthAccount? account;
   final bool busy;
